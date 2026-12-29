@@ -52,6 +52,7 @@ from dispatch_board import (
     _child,
     _number,
     _read,
+    _refs,
     _unmarked,
     _without_owner,
     _write,
@@ -1393,6 +1394,11 @@ def _class(row, issue, owned, open_set, today, cells):
     if "tracking" in issue.labels:
         return "tracking", ""
     if issue.number not in owned:
+        # No night takes it, so it is never ready: what its row waits for is all the row can add.
+        why = _blocker(row, open_set, today, restored=cells.get(row.key)) if row and row.section == "Remaining" else None
+        for opens, kind in (("depends on open ", "blocked"), ("waits until ", "dated")):
+            if (why or "").startswith(opens):
+                return kind, why
         return "owner", NOT_OWNERS
     if row is None:
         # The next night's reconcile places it, so it is work unless its label says it is a question.
@@ -1493,6 +1499,110 @@ def _keep_days(repos, read, before):
         list(pool.map(lambda each: keep(*each), paused))
 
 
+def is_stranger(issue):
+    """Whether a survey's issue is one its repository's owner did not open, by a survey older than the field as well."""
+    return issue.get("stranger") is True or issue.get("why") == NOT_OWNERS
+
+
+def _issue_view(repo, number, fields, slug=None):
+    """What GitHub says of an issue, of `slug`'s where given; a Refusal or a ValueError where it does not read."""
+    gh = path_which("gh")
+    if gh is None:
+        raise Refusal("gh is not installed")
+    code, out, err = _child(
+        [gh, "issue", "view", str(number), *(["--repo", slug] if slug else []), "--json", fields],
+        repo.path)
+    if code:
+        raise Refusal(f"issue {number} did not read: {one_line(err, 200)}")
+    return json.loads(out)
+
+
+def _login(author):
+    """An issue names a workflow `app/github-actions` as its author, and a comment `github-actions`."""
+    return author["login"].removeprefix("app/").removesuffix("[bot]").casefold()
+
+
+def _news_of(repo, number, named):
+    """When the newest thing happened on a stranger's issue that an answer given before it does not cover, "" for none
+    and None where GitHub did not say: a comment that is not the owner's, whose sessions write as the owner. What a
+    workflow writes on its own issue repeats the red the owner has answered, but for the first after all the issues
+    `named`, which that answer waited for, were closed."""
+    try:
+        said = _issue_view(repo, number, "author,comments")
+        by, repeats, found = _login(said["author"]) if said["author"].get("is_bot") else None, [], []
+        for each in said["comments"]:
+            if each["authorAssociation"] != "OWNER":
+                (repeats if _login(each["author"]) == by else found).append(each["createdAt"])
+        if repeats and named:
+            closed = []
+            for slug, _, other in (each.rpartition("#") for each in named):
+                closed.append(_issue_view(repo, other, "state,closedAt", slug if "/" in slug else None))
+            if all(each["state"] == "CLOSED" for each in closed):
+                last = max(each["closedAt"] for each in closed)
+                found += sorted(at for at in repeats if later(at, last))[:1]
+        return max(found, default="")
+    except (Refusal, OSError, ValueError, LookupError, TypeError, AttributeError):
+        return None
+
+
+def kept_answers(runs):
+    """{(repository, issue): the newest answer kept to a question about it, with its `id`}, of `runs`, the questions of
+    each conductor run: a stranger's issue outlives the run that asked about it."""
+    found = {}
+    for questions in runs:
+        for qid, asked in questions.items():
+            if not isinstance(asked, dict) or asked.get("kind") != "answer":
+                continue
+            if not isinstance(asked.get("answered"), str):
+                continue
+            key = asked.get("repo"), asked.get("issue")
+            if key not in found or later(asked["answered"], found[key]["answered"]):
+                found[key] = {**asked, "id": qid}
+    return found
+
+
+def answer_stands(issue, read, kept):
+    """Whether the `kept` answer to a stranger's issue still settles it, as a survey of the time `read` shows it: nothing
+    new has happened on it since, nor is it open again after an answer that closed it."""
+    return bool(kept) and not later(issue.get("news"), kept["answered"]) and not (
+        kept.get("closed") and later(read, kept["answered"]))
+
+
+def _of_every_run(name):
+    """The file `name` of each run of this checkout that has one, the oldest first; one that does not read is left out."""
+    for path in sorted(conduct_dir().glob(f"*/{name}")):
+        with contextlib.suppress(Refusal):
+            yield load(path.parent, name)
+
+
+def _keep_news(repos, read):
+    """Keep with each stranger's issue of `read` the issues its row has `named`, once the row names none too, and, where
+    an answer to it is kept, the time of its `_news_of`. An issue GitHub has not changed since the last survey of any run
+    is not read again."""
+    kept, before = kept_answers(_of_every_run("questions.json")), {}
+    for found in _of_every_run("survey.json"):
+        # A closed run's survey in another shape stops no later one.
+        with contextlib.suppress(LookupError, TypeError, AttributeError):
+            before.update({key: issue for key, issue in by_key(found).items() if is_stranger(issue)})
+
+    def keep(repo, issue):
+        was = before.get(f"{repo.name}#{issue['number']}", {})
+        issue["named"] = issue["named"] or was.get("named", [])
+        if (repo.name, issue["number"]) not in kept:
+            return
+        at = read[repo.name]["updated"].get(str(issue["number"]))
+        if at and was.get("news_of") == at and was.get("named") == issue["named"]:
+            issue.update(news=was["news"], news_of=at)
+            return
+        news = _news_of(repo, issue["number"], issue["named"])
+        # One that did not read has no `news_of`, so the next survey reads it again.
+        issue.update({"news": was.get("news", "")} if news is None else {"news": news, "news_of": at})
+    strange = [(repo, issue) for repo in repos if not read[repo.name]["held"] for issue in read[repo.name]["issues"]
+               if issue.get("stranger") and issue["class"] not in ("paused", "tracking")]
+    with ThreadPoolExecutor(TEXTS) as pool:
+        list(pool.map(lambda each: keep(*each), strange))
+
+
 def put_to_a_day(issue):
     """Whether a survey's issue is paused until a day to come: the owner has said when, so nothing is to be asked."""
     return issue["class"] == "paused" and (issue.get("day") or "") > date.today().isoformat()
@@ -1546,6 +1656,10 @@ def read_repo(repo, today):
         if kind == "ready" and number in rows:
             kind, why = _group_class(rows[number], tasks.remaining, judged)
         found = {"number": issue.number, "class": kind, "title": _title(issue, owned), "why": one_line(why)}
+        if number not in owned:
+            row = rows.get(number)
+            waits = _refs(row.cells[DEPENDS], repo.slug or repo.name) if row and row.section == "Remaining" else ()
+            found.update(stranger=True, named=sorted(f"{slug}#{other}" for slug, other in waits))
         if kind == "paused":
             found["day"] = resume.get(number, "")
             if number not in owned:
@@ -1574,14 +1688,8 @@ def _answered_question(repo, slug, number):
     """The day of the newest owner's decision another repository's open `question` issue holds, recorded no earlier
     than the day the issue was filed, or None: also where it does not read, since a hint holds and frees nothing, and
     where that repository's owner did not open it, since its author could have written the decision."""
-    gh = path_which("gh")
-    if gh is None:
-        return None
     try:
-        code, out, _ = _child(
-            [gh, "issue", "view", str(number), "--repo", slug, "--json", "author,labels,createdAt,body"],
-            repo.path)
-        read = json.loads(out) if code == 0 else {}
+        read = _issue_view(repo, number, "author,labels,createdAt,body", slug)
         if read["author"]["login"].casefold() != slug.split("/")[0].casefold() \
                 or "question" not in {label["name"].casefold() for label in read["labels"]}:
             return None
@@ -1704,6 +1812,7 @@ def survey(directory=None, names=None, told=True):
     read = read_each(repos, read_repo)
     _keep_days(repos, read, load(directory, "survey.json") if directory is not None else {})
     if directory is not None:
+        _keep_news(repos, read)
         # Outside the lock: each is a child that reads GitHub, and the listener's next poll retries what did not move.
         _move_lifted(repos, read)
         with state_lock(directory):
@@ -4143,12 +4252,22 @@ def unasked(directory, marked=()):
     """`<repo>#<n>` of each issue the last survey shows waiting on the owner, or `marked` (repository, number) pairs
     name, that no question of the run names, but for one paused until a day to come: the rule that such an issue becomes
     a question otherwise rests on the session finding it in a survey's listing, and one missed leaves executors idle
-    with nothing saying why."""
-    named = {(asked["repo"], asked["issue"]) for asked in load(directory, "questions.json").values()}
-    read = load(directory, "survey.json")
+    with nothing saying why. A stranger's issue is no night's to take, so an answer any run kept to it settles it until
+    something new happens on it, and then it is to be asked again."""
+    questions, read = load(directory, "questions.json"), load(directory, "survey.json")
+    named = {(asked["repo"], asked["issue"]) for asked in questions.values()}
+    waiting = {(questions[qid]["repo"], questions[qid]["issue"]) for qid in _open(questions)}
+    kept, settled = kept_answers(_of_every_run("questions.json")), set()
+    for name, issue in ((name, issue) for name in read for issue in read[name]["issues"]):
+        key = name, issue["number"]
+        if key in kept and is_stranger(issue) and issue["class"] != "paused":
+            if answer_stands(issue, read[name].get("read"), kept[key]):
+                settled.add(key)
+            elif key not in waiting:
+                named.discard(key)
     found = {(name, issue["number"]) for name in read for issue in read[name]["issues"]
              if issue["class"] in ASKED and not put_to_a_day(issue)}
-    found = (found | set(marked)) - named
+    found = (found | set(marked)) - named - settled
     found -= _on_a_day(directory, {name for name, _ in found})
     return [f"{name}#{number}" for name, number in sorted(found, key=lambda key: (_rank(key[0]), key))]
 
@@ -4456,7 +4575,7 @@ STANDS_FOR = {
     "tasks": "on tasks",
     "date": "on a date",
     "owner": "on the owner",
-    "answered": "answered, for the next night",
+    "answered": "answered",
     "stopped": "stopped",
     "paused": "paused",
     "files": "on files",

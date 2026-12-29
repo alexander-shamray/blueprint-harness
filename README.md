@@ -348,7 +348,8 @@ opens it; `conduct_board.py status` prints the same list on its `owner:` line.
 Beside it the header says how many agents of the limit work, a link to their
 card. An item is one thing to decide, once, however many places know of it: an
 open question or approval of the open conductor run, an issue with the
-`question` or `agent-skip` label or not opened by the owner, a row marked
+`question` or `agent-skip` label, one the owner did not open and has not
+answered since the last thing that happened on it, a row marked
 `OWNER` that says what for, a red `main` that is green again with its cause
 untold, or a group a night handed back, whose issues are one item. While an open
 run holds its repository, such a group is the conductor's until the owner is
@@ -840,7 +841,7 @@ of its group included:
 | error | the newest night that held it ended in a failure or a hand-back that is the owner's to settle, and its row is marked `OWNER` with no answer, below, or is still *In progress* and not begun again, or it has no row; or a red `main` issue |
 | ready | nothing holds it or its group, its row is placed, no text a night has read leaves its paths unknown and `main` is not red; the card says so where it waits only for a free executor |
 | waits | the conductor's answer, a day agreed with the owner or the decision another issue of its group waits for, all as the list *Ждёт вас* judges them; an answer the next night is to take, below; an open issue, a date, or anything else *Depends on* or its group holds it by, or what the open night's last `wake` held its group back for: the card names the group that holds it and the least number of files they share, as its launch and a yield recorded them, until that group ends; the runner, as the group's last launch of any night recorded it, until a `wake` judges that wait over or a launch spends it; a red `main` whose fix it is not; paths its issue's text does not name, by the texts the newest night read; or a night to give it a wave and a group |
-| waits on the owner | `OWNER` with no such answer and with what is to be decided said, the `question` or `agent-skip` label, or an issue the owner did not open |
+| waits on the owner | `OWNER` with no such answer and with what is to be decided said, the `question` or `agent-skip` label, or an issue the owner did not open whose row waits on no open issue and no day, until it is answered, below |
 | paused, tracked | its section of the list; tracked tasks are hidden until asked for |
 
 A row keeps its `OWNER` until a night takes it off, so one the owner has
@@ -851,7 +852,16 @@ group. Its card says `ответ получен` with the question's id, or `с�
 одобрено` where only the label tells, and that the next night takes it, or what
 else still holds it, or, for an answer given with `--holds`, that answer. A row
 the running night can free loses its `OWNER` at that night's next `wake`. No
-answer frees an issue labelled `question` or `agent-skip`. A task that does wait
+answer frees an issue labelled `question` or `agent-skip`.
+
+An issue the owner did not open, a workflow's or another person's, is taken by
+no night, so an answer to it frees nothing and is never spent by one. Kept by any
+conductor run, not the open one alone, it takes the issue off the owner's list,
+whatever its labels, and the card says `ответ получен` and that no night takes
+it, until something new happens there (`docs/commands/conduct.md`, *The survey*).
+A row of such an issue that waits on an open issue or a day says that instead.
+
+A task that does wait
 on the owner says what for: the reason its cell gives, else the open question,
 else why the newest night left it to them.
 

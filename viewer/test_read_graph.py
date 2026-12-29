@@ -445,6 +445,94 @@ class GraphTests(Case):
                 # Who opened an issue does not change with the list.
                 self.assertEqual({"shop#1": state, "shop#2": "owner"}, self.states())
 
+    def strange(self, *issues, read="2026-01-02T00:00:00+00:00", **questions):
+        """A survey of `issues` a stranger opened, as (number, class, why, when something new happened there), and the
+        open run's `questions`."""
+        base = self.root / "artifacts" / "conduct"
+        self.survey(*(issue[:3] for issue in issues), read=read)
+        found = json.loads((base / RUN / "survey.json").read_text(encoding="utf-8"))
+        for issue, (*_, news) in zip(found["shop"]["issues"], issues):
+            issue.update(stranger=True, named=[], news=news, title=task_graph.NOT_OWNERS)
+        self.put(base / RUN / "survey.json", found)
+        self.put(base / RUN / "questions.json", questions)
+
+    @staticmethod
+    def kept(number, at="2026-01-03T00:00:00+00:00", **fields):
+        asked = {"kind": "answer", "text": "Take it?", "repo": "shop", "issue": number}
+        return {**asked, "answered": at, "answer": "No", **fields}
+
+    def test_a_strangers_issue_waits_for_the_owner_only_until_it_is_answered_or_something_new_happens(self):
+        # The first has a row and the second, filed since, none.
+        self.tasks(self.row(1, "OWNER", title="main went red"))
+        strange, old, new = task_graph.NOT_OWNERS, "2026-01-01T00:00:00Z", "2026-01-04T00:00:00Z"
+        told = f"ответ получен ({{}}); {task_graph.NOT_TAKEN}"
+
+        def shown():
+            graph = self.runs.graph()
+            nodes = {node["number"]: node for node in graph["nodes"]}
+            said = [(nodes[n]["state"], nodes[n]["part"], nodes[n]["why"]) for n in (1, 2)]
+            return [item["id"] for item in graph["yours"]["now"]], said
+        for news in ("", old):
+            with self.subTest(news):
+                self.strange((1, "owner", strange, news), (2, "owner", strange, news))
+                self.assertEqual(["shop#1", "shop#2"], sorted(shown()[0]))
+                self.strange(
+                    (1, "owner", strange, news),
+                    (2, "owner", strange, news),
+                    Q5=self.kept(1),
+                    Q6=self.kept(2))
+                self.assertEqual(
+                    ([], [("waits", "answered", told.format(q)) for q in ("Q5", "Q6")]),
+                    shown())
+        self.strange((1, "owner", strange, new), (2, "owner", strange, new), Q5=self.kept(1), Q6=self.kept(2))
+        now = self.runs.graph()["yours"]["now"]
+        self.assertEqual(
+            [(n, task_graph.TAKE_IT, new) for n in ("shop#1", "shop#2")],
+            sorted((item["id"], item["what"], item["since"]) for item in now))
+        # Asked again, it is the question that waits.
+        self.strange((1, "owner", strange, new), Q5=self.kept(1), Q7={**self.kept(1), "answered": None})
+        self.assertEqual(["Q7"], [item["question"] for item in self.runs.graph()["yours"]["now"]])
+
+    def test_an_answer_of_an_earlier_run_settles_a_strangers_issue_and_is_told_by_its_day(self):
+        self.tasks(self.row(1))
+        self.strange((1, "owner", task_graph.NOT_OWNERS, ""))
+        self.put(
+            self.root / "artifacts" / "conduct" / "20250101-000000" / "questions.json",
+            {"Q1": self.kept(2, "2025-01-05T12:00:00+00:00"), "Q2": self.kept(1, "2025-01-05T12:00:00+00:00")})
+        self.assertEqual(
+            ("answered", f"ответ получен (05.01.2025); {task_graph.NOT_TAKEN}"),
+            tuple(self.nodes()["shop#1"][key] for key in ("part", "why")))
+        # One that closed it says nothing of it once it is open again.
+        self.put(
+            self.root / "artifacts" / "conduct" / "20250101-000000" / "questions.json",
+            {"Q2": self.kept(1, "2025-01-05T12:00:00+00:00", closed=True)})
+        self.assertEqual("owner", self.nodes()["shop#1"]["state"])
+
+    def test_a_strangers_row_that_waits_on_an_issue_or_a_day_says_so_and_is_never_ready(self):
+        strange = task_graph.NOT_OWNERS
+        self.tasks(
+            self.row(1),
+            self.row(2, "after #1", group="B1"),
+            self.row(3, "2099-01-01", group="B2"),
+            self.row(4, "OWNER; after #1", group="B3"),
+            self.row(5, group="B4"))
+        self.strange(
+            (2, "blocked", "depends on open #1", ""),
+            (3, "dated", "waits until 2099-01-01", ""),
+            (4, "owner", strange, ""),
+            # Its row waited at the survey and waits no more.
+            (5, "blocked", "depends on open #9", ""),
+            Q4=self.kept(4))
+        nodes = self.nodes()
+        self.assertEqual(
+            [
+                ("waits", "tasks", "ждёт #1"),
+                ("waits", "date", "ждёт до 01.01.2099"),
+                ("waits", "tasks", "ждёт #1; ответ получен (Q4)"),
+                ("owner", "owner", "заведена не вами")],
+            [tuple(nodes[f"shop#{n}"][key] for key in ("state", "part", "why")) for n in (2, 3, 4, 5)])
+        self.assertEqual(["shop#5"], [item["id"] for item in self.runs.graph()["yours"]["now"]])
+
     def test_a_task_with_two_prerequisites_is_one_node_under_both(self):
         self.tasks(self.row(1), self.row(2, "after #1"), self.row(3, "after #1, after #2"))
         nodes = self.nodes()

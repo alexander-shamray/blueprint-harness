@@ -111,7 +111,7 @@ lands the harness sync that changes it, and the next survey sees it.
 | Class | What it is |
 |---|---|
 | `ready` | A night there could take it, an unplaced issue or one with no row included, since that night's first step places it |
-| `owner` | It waits on a human, it is labelled `agent-skip`, or the repository owner did not open it |
+| `owner` | It waits on a human, it is labelled `agent-skip`, or the repository owner did not open it and its row waits on no open issue and no day |
 | `paused`, `tracking` | Its label |
 | `dated` | It waits for a day, or it is `paused` until one to come |
 | `blocked` | Another issue, the rest of its group, another session's work in progress, or a cell the board cannot judge |
@@ -121,6 +121,22 @@ A title is printed only for an issue the repository owner opened: a stranger's
 is text the session would read as the owner's. `--repos` reads the named
 repositories again and keeps the rest, so one night's end is not a reading of
 all six. `--dry-run` keeps nothing, and is the one form that needs no run.
+
+**A stranger's issue is settled by an answer until something new happens on
+it.** One a workflow or another person opened is taken by no night, so an answer
+to it lifts no mark and closes nothing, and the issue went on being asked about
+and counted as waiting for the owner (#1800). An answer kept to it by any run
+now takes it out of the `unasked` lines and the owner's list. What brings it
+back is a comment made since by anyone but the owner, as whom the sessions write
+too. A workflow's comment on its own issue is the same red once more and brings
+nothing back, but for the first one after every issue its row's *Depends on*
+named has closed: what the owner was waiting for did not mend it. So does its
+being open at a survey after an answer that closed it. The survey keeps the time
+of the newest such comment as `news`, reads it only for an issue with an answer
+and again only once GitHub changed the issue, and keeps those the row `named`
+after `tasks reconcile` has taken them off. One new comment does not wake the
+conductor by itself: the next survey finds it. Such an issue is never `ready`,
+and nothing in it is read as an answer of the owner's.
 
 **A pause may name its day.** The survey reads the day from the *Resume when*
 cell of the issue's row and from what its own text says under *Resume when*, a
@@ -1457,9 +1473,10 @@ hand-back nobody looks at.
 and `status` print `unasked <repo>#<n>` for each issue the last survey classes
 `owner` or `paused`, but for one paused until a day to come (*The survey*), the
 set the interview asks about, that no question of the run names, answered or
-not; `wake` prints them before a `none:`, `plan:` or `end` line, and none on a
-stopped run. Without them the rule that such an issue becomes a question rested on the session
-finding it in a survey's listing: a run of 2026-12-10 held eight executors,
+not, but for a stranger's issue, which an answer of any run settles until
+something new happens on it (*The survey*); `wake` prints them before a
+`none:`, `plan:` or `end` line, and none on a stopped run. Without them the rule that such an issue becomes a question
+rested on the session finding it in a survey's listing: a run of 2026-12-10 held eight executors,
 used two, and left four `owner` issues with no question, one a high bug whose
 fix was named and whose prerequisite had merged, while `wake` and `status`
 said only that a night ran and nothing in scope was ready (#1076). An issue

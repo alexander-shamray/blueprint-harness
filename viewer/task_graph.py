@@ -10,7 +10,16 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
 import dispatch_board
-from conduct_board import GREEN_AGAIN, LOOPS, OWNERS_LABEL, _class, _group_class, owners_days, owners_words, put_to_a_day
+from conduct_board import (
+    GREEN_AGAIN,
+    LOOPS,
+    OWNERS_LABEL,
+    _class,
+    _group_class,
+    is_stranger,
+    owners_days,
+    owners_words,
+    put_to_a_day)
 from dispatch_board import (
     DEPENDS,
     LABELS,
@@ -87,6 +96,8 @@ OWNERS_LABELS = {
     "question": "Ответить на вопрос, который ставит сама задача",
     OWNERS_LABEL: "Сделать самому: агенты эту задачу не берут"}
 TAKE_IT = "Решить, брать ли в работу: задачу завели не вы"
+# What an answer to such a one leaves: no night takes it, whatever was answered.
+NOT_TAKEN = "завели её не вы, и ночь её не берёт"
 # The one question the conductor words by itself, `conduct_board.ask_stood`'s.
 STOOD = re.compile(r"Dependabot's pull request (\S+) was left to a person two /deps nights running(?:: (.+)|, .+)\. "
                    r"What should be done with it\?")
@@ -534,6 +545,18 @@ def _answer(repo, row):
     return f"ответ получен ({given})" if given else "слияние одобрено" if repo.approved & {*group} else ""
 
 
+def _strange(repo, number):
+    """Whether the repository's owner did not open the issue, by the survey."""
+    return is_stranger(repo.said.get(number, {}))
+
+
+def _settled(repo, number):
+    """What the page says of the answer that settles an issue of a stranger's, or "": `Runs._strangers` leaves it one only
+    until something new happens there."""
+    asked = repo.asked.get(number, Asked())
+    return f"ответ получен ({asked.answered})" if asked.answered and not asked.open and _strange(repo, number) else ""
+
+
 def _judged(repo, repos, today):
     """({row key: (class, why)} of the *Remaining* rows, by the rules a night launches by; {row key: (`_answer`,
     *Depends on* without its `OWNER`)} of those the owner has answered, which are judged by the rest of the cell)."""
@@ -543,7 +566,7 @@ def _judged(repo, repos, today):
         later = {number for row in remaining for _, number in _refs(row.cells[DEPENDS], repo.key) if number > repo.newest}
         known = repo.seen | repo.open | later
     open_set = OpenIssues(repo.open, known=known, foreign=lambda slug, number: _foreign(repos, slug, number))
-    owned = {number for number in repo.open if repo.said.get(number, {}).get("why") != NOT_OWNERS}
+    owned = {number for number in repo.open if not _strange(repo, number)}
     judged = {}
     for row in remaining:
         if row.number is None:
@@ -557,13 +580,16 @@ def _judged(repo, repos, today):
     # A row beside an answered one still waits for it, so only the answered are judged by each other's answers.
     lifted, answers = dict(judged), {}
     for row in remaining:
-        if judged.get(row.number) == ("owner", ON_OWNER) and (said := _answer(repo, row)):
+        settled = judged.get(row.number) == ("owner", NOT_OWNERS) and _settled(repo, row.number)
+        if said := settled or judged.get(row.number) == ("owner", ON_OWNER) and _answer(repo, row):
             cell = _without_sent_back(_without_owner(row.cells[DEPENDS]))
             labels = tuple(label.strip().casefold() for label in row.cells[LABELS].split(","))
             found = _class(row, Issue(row.number, "", True, labels), owned, open_set, today, {row.key: cell})
             said_of = repo.said.get(row.number, {})
             if repo.fresh and said_of.get("class") in ("paused", "tracking"):
                 found = said_of["class"], str(said_of.get("why") or "")
+            if settled and found[0] == "owner":
+                found = "answered", f"{said}; {NOT_TAKEN}"
             # `question` in its labels holds it whatever was answered.
             if found[0] != "owner":
                 lifted[row.number], answers[row.key] = found, (said, cell)
@@ -652,6 +678,8 @@ def _said_need(repo, row_number, end, state, why, words, depends, today, group):
     label = next((name for name in OWNERS_LABELS if name in words or f"labelled {name}" in (why, survey)), None)
     by_hand = OWNERS_LABEL in words or f"labelled {OWNERS_LABEL}" in (why, survey)
     # No answer frees a labelled one, so no night takes it.
+    if state == "error" and (settled := _settled(repo, row_number)):
+        return Need("answered", f"{settled}; {NOT_TAKEN}")
     if asked.answered and state == "error" and not label:
         return Need("answered", f"ответ получен ({asked.answered}), возьмёт следующая ночь")
     if str(survey).startswith(GREEN_AGAIN):
@@ -683,7 +711,8 @@ def _said_need(repo, row_number, end, state, why, words, depends, today, group):
     if label:
         return Need("owner", OWNERS_LABELS[label], repo.turned.get(row_number), by_hand=by_hand)
     if NOT_OWNERS in (why, survey):
-        return Need("owner", TAKE_IT, repo.turned.get(row_number))
+        # Asked again, it waits since what is new there.
+        return Need("owner", TAKE_IT, repo.said.get(row_number, {}).get("news") or repo.turned.get(row_number))
     if reason:
         return Need("conductor", ended(reason), since, back=reason)
     # A red `main` nobody marked is a night's to mend.
@@ -891,6 +920,8 @@ def _nodes(repo, repos, today):
         state, kind, why = _state("", title, repo.ends.get(key), issue["class"]), "", str(issue.get("why") or "")
         if state == "ready":
             state, kind, why = "waits", "unplaced", NOT_PLACED
+        elif state == "owner" and (settled := _settled(repo, issue["number"])):
+            state, kind, why = "waits", "answered", f"{settled}; {NOT_TAKEN}"
         need = _need(repo, issue["number"], repo.ends.get(key), state, why, (), "", today)
         if state == "paused":
             why = paused_for("", today)
