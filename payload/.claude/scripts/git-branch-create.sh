@@ -28,6 +28,11 @@ wanted=$(printf %s "refs/heads/$branch" | tr '[:upper:]' '[:lower:]')
 heads=$(git for-each-ref --format='%(refname)' refs/heads/ | tr '[:upper:]' '[:lower:]')
 [[ $'\n'"$heads"$'\n' != *$'\n'"$wanted"$'\n'* ]] ||
   { echo "branch already exists: $branch, or a spelling of it that differs only in case" >&2; exit 3; }
+# 5 where the name holds a private target's and the repository is public, 6 where that could not be judged.
+named=0
+. "$(dirname "$0")/private-names.sh"
+refuse_private_branch "$branch" || named=$?
+case "$named" in 0) ;; 5) exit 5 ;; *) exit 6 ;; esac
 case "$base" in
   origin/main)
     git show-ref --verify --quiet refs/remotes/origin/main ||

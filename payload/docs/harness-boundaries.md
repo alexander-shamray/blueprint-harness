@@ -2332,8 +2332,11 @@ different issues are found before anybody can read them. The target's locality
 gate, where it has one, judges the body next, through `pr_locality_check.py`:
 the gate, the map and the policy come from `origin/main`, a refusal is exit 4,
 and a gate that could not judge is exit 3. Nor does it open one
-whose title or body names a private target, which `private-names.sh` judges as
-it does for the issue helpers below: exit 4, or 3 where nothing could be judged.
+whose title, body or branch names a private target, which `private-names.sh`
+judges as it does for the issue helpers below: exit 4, or 3 where nothing could
+be judged. The first push publishes the branch's name before that, so
+`git-branch-create.sh` and `git-worktree-fork.sh` judge it as the branch is
+made: exit 5, or 6 where it could not be judged.
 
 **The description of an open pull request has a helper of its own, and
 `gh pr edit` stays ungranted** (#949). The raw form reaches any pull request,
