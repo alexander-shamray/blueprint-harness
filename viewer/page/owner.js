@@ -7,7 +7,7 @@ import { save, latest } from "./frame.js";
 
 // What waited for the owner when they last had the list of it open.
 let seenYours = mem.seen;
-// What was typed to answer with, by what it answers, until the answer is taken: { text, day, went, over, title }.
+// What was typed to answer with, by what it answers, until the answer is taken: { text, day, typed, went, over, title }.
 const drafts = mem.drafts ?? {};
 
 // What waits for the owner, as the server has judged it: one line until it is opened, and then rows under what each asks of
@@ -62,7 +62,7 @@ function replyCard() {
   let key = "", item = null, desk = null, sending = false, wrong = "";
   text.rows = 3; text.placeholder = "Ваш ответ"; text.ariaLabel = "Ваш ответ"; day.type = "date"; send.type = "button"; says.setAttribute("role", "status"); off.append(day);
   const typed = () => {
-    const draft = { ...drafts[key], text: text.value, day: day.value, title: item.what || item.title };
+    const draft = { ...drafts[key], text: text.value, day: day.value, title: item.what || item.title, typed: Date.now() };
     if (text.value || day.value || draft.went) drafts[key] = draft; else delete drafts[key];
     draw(); };
   const draw = () => {

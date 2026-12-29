@@ -1008,10 +1008,11 @@ a phone it does not suit.
 An open page takes a new version of itself: `/api/runs` names the version the
 server's files are of, and a page of another loads anew at a quiet moment. That is
 when nothing has been touched for five seconds, a minute where a field has the
-focus, and no menu is open, no text is selected or typed and no answer waits to be
-sent. The task, the screen and the place in it are the same afterwards. A tab takes
-each version once, and one that can keep nothing takes none. A page opened before
-this was in it has to be loaded anew by hand, once.
+focus, and no menu is open, no text is selected or typed, no entry of the journal is
+unfolded by the reader and no answer waits to be sent. The task, the screen and the
+place in it are the same afterwards. A tab takes each version once, and one that can
+keep nothing takes none. A page opened before this was in it has to be loaded anew by
+hand, once.
 
 An open app that loses the laptop says there is no connection and since when what
 it shows stands, and reads again by itself. It keeps nothing for later, so one
