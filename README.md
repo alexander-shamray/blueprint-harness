@@ -1001,6 +1001,18 @@ column is narrow, a title has a line of its own there too, and a run's four numb
 stand two by two. Up to 950 px the graph's filters are one line, *Фильтры*, which a
 tap unfolds, and the resources leave the graph its room.
 
+At the foot of the list stands the page's version. A tap on it adds the size of the
+window, of the screen and its density, which is what the page is to be fitted to on
+a phone it does not suit.
+
+An open page takes a new version of itself: `/api/runs` names the version the
+server's files are of, and a page of another loads anew at a quiet moment. That is
+when nothing has been touched for five seconds, a minute where a field has the
+focus, and no menu is open, no text is selected or typed and no answer waits to be
+sent. The task, the screen and the place in it are the same afterwards. A tab takes
+each version once, and one that can keep nothing takes none. A page opened before
+this was in it has to be loaded anew by hand, once.
+
 An open app that loses the laptop says there is no connection and since when what
 it shows stands, and reads again by itself. It keeps nothing for later, so one
 opened while the laptop sleeps shows the browser's own page instead. A page out of
@@ -1237,7 +1249,8 @@ two. `test_page_fit.py` measures every screen at eight sizes of a tall phone and
 a foldable, closed and opened, upright and on their sides, and at the same sizes
 with the system's type a third larger, which it takes for a window as much
 narrower: no column or title of a few letters, no word broken inside, one scroll,
-nothing past the edge, and 44 px for a finger. `test_page_touch.py` holds in two more which tap
+nothing past the edge, and 44 px for a finger. `test_page_renew.py` holds when an
+open page takes a new version. `test_page_touch.py` holds in two more which tap
 brings a tooltip out,
 `test_temperatures.py` the laptop's temperatures, as read and as shown, and
 `test_page_load.py` what a task takes of the machine.
@@ -1283,7 +1296,8 @@ change to one touches that part's files and its suite:
 | The head, the pages' switch and the settings | `frame.js`, `frame.css` | |
 
 `words.js` holds the words and helpers every part uses, `record.js` what the
-browser keeps, `search.js` the engine of both searches and `start.js` the start, which runs last. `look.css`
+browser keeps, `search.js` the engine of both searches, `renew.js` the page's
+version and its renewal, and `start.js` the start, which runs last. `look.css`
 holds the skins and `screens.css` the rules of a narrow window, a phone and a finger.
 `shared.py` is what the readings share.
 

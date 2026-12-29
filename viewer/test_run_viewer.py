@@ -3,11 +3,14 @@ import io
 import json
 import os
 import re
+import shutil
 import socket
 import struct
+import tempfile
 import threading
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from unittest import mock
 
 from viewer import run_viewer as rv, search_index, task_graph
@@ -115,6 +118,26 @@ class ServerTests(ServerCase):
                 (answer.status, *(json.loads(text)[name] for name in ("groups", "state"))))
         answer, text = self.get(f"/api/log?repo=shop&run={RUN}&group=A1")
         self.assertEqual((404, ["error"]), (answer.status, list(json.loads(text))))
+
+    def test_the_answer_about_the_runs_names_the_page_it_goes_with(self):
+        def built():
+            return re.search('const BUILT = "([0-9a-f]{16})";', self.get("/")[1])[1]
+
+        def named():
+            return json.loads(self.get("/api/runs")[1])["page"]
+
+        was = built()
+        self.assertEqual(was, named())
+        with tempfile.TemporaryDirectory() as root:
+            here = shutil.copytree(rv.HERE / "page", Path(root, "page")).parent
+            shutil.copy(rv.HERE / "page.html", here)
+            with mock.patch.object(rv, "HERE", here):
+                # PARTS holds the scripts' own paths, so the sheets and the frame are what the copy stands for.
+                self.assertEqual(was, named())
+                with open(here / "page" / "look.css", "a", encoding="utf-8") as style:
+                    style.write("\n")
+                self.assertNotEqual(was, named())
+                self.assertEqual(built(), named())
 
     def test_a_client_that_stalls_is_sent_nothing_more(self):
         with mock.patch.object(rv.Runs, "graph", side_effect=TimeoutError), self.assertRaises(ConnectionError):

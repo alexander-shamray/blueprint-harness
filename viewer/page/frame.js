@@ -14,6 +14,7 @@ import {
   graph, readAnew, drag, grip
 } from "./graph.js";
 import { lookUp } from "./lookup.js";
+import { renew } from "./renew.js";
 
 // `owed` is what was chosen to wear here that storage has not taken: it holds in this tab until a write goes through or another tab's comes.
 let saving = 0, owed = null;
@@ -122,7 +123,7 @@ async function runs() {
   try {
     const all = await ask(`/api/runs${$("all").checked ? "?all=1" : ""}`);
     latest = all; Object.assign(traced, all.links); weigh(all.nights); setPlaces(all.places);
-    const { heat, ...rest } = all, text = JSON.stringify(rest) + Math.floor(Date.now() / 6e4) + chosen?.key;
+    const { heat, page, ...rest } = all, text = JSON.stringify(rest) + Math.floor(Date.now() / 6e4) + chosen?.key;
     if (text !== drawn) {
       drawn = text;
       const conducts = open => all.conducts.filter(c => c.open === open).map(c => conductPart(c, all.tasks, all.yours?.conductor));
@@ -148,7 +149,7 @@ async function runs() {
     bringOut();
     settleList(); steady(showWays);
     letGo();
-    stand(); breaks(SERVER);
+    stand(); breaks(SERVER); renew(page, write);
   } catch (e) { breaks(SERVER, e.told ? e.message : "не отвечает"); }
   panelDrawn();
   setTimeout(runs, 5000);
