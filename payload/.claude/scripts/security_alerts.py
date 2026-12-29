@@ -157,13 +157,15 @@ def tracks(issue, cause):
 
 def judge(cause, issues, repo, now, recent):
     """The steps one cause needs, from the owner's `security` issues and from `recent`, {a cause's line: its issue} for
-    each filed too lately to be listed."""
+    each filed too lately to be listed, the issue None where the filing's answer was lost."""
     said = f"`{cause.rule}` {cause.severity}"
-    if cause.line in recent:
+    if recent.get(cause.line):
         return [Step(None, f"tracked #{recent[cause.line]} {said}: filed just now", cause)]
     names, keys = {issue["number"]: names_of(repo, issue) for issue in issues}, {alert.key for alert in cause.alerts}
     tracking = [issue for issue in issues if issue["state"] == "OPEN"
                 and (names[issue["number"]] & keys or tracks(issue, cause))]
+    if cause.line in recent and not tracking:
+        return [Step(None, f"waits {said}: it may have been filed just now, and GitHub lists no issue yet", cause)]
     named = set().union(*(names[issue["number"]] for issue in tracking))
     held = [alert for alert in cause.alerts if alert.key in named]
     steps, new, back = [], [], []
@@ -384,6 +386,10 @@ def _survey(root, directory, run, write):
         except Refusal as error:
             whole = False
             lines.append(f"not done, {step.line}: {one_line(error, 300)}")
+            if step.act == "file" and not isinstance(error, issue_filing.NotFiled):
+                # It may be open all the same, so another filing waits until GitHub would list it.
+                filed[step.cause.line] = [None, now.isoformat()]
+                keep()
             continue
         lines.append(said)
         if step.act == "file":
