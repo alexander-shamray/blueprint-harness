@@ -117,8 +117,14 @@ class Machine(unittest.TestCase):
         return ["/bin/docker", "compose", "-p", project, "down", "--volumes", "--remove-orphans"]
 
     def prune_of(self, project):
-        return ["/bin/docker", "image", "prune", "--all", "--force", "--filter",
-                f"label=com.docker.compose.project={project}"]
+        return [
+            "/bin/docker",
+            "image",
+            "prune",
+            "--all",
+            "--force",
+            "--filter",
+            f"label=com.docker.compose.project={project}"]
 
 
 class TheReading(unittest.TestCase):
