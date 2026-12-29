@@ -40,7 +40,7 @@ const PAGES = {
   journal: async () => { await open("/", null, { log: wordy }); await run(); for (const e of $$("#log summary")) e.click(); $("#ways .pulls button").click(); },
   search: async () => { await open(); await toSearch(); type($("#look"), "line"); await until(() => $$("#hits .hit").length, "the hits"); },
   graph: async () => { const { graph } = given; await open("/", null, { graph: { ...graph, links: { ...graph.links, "shop#1": graph.links["shop#7"] } } });
-    await toGraph(); pick("shop#1"); $("#card .pulls button").click(); $("#help").click(); },
+    await toGraph(); pick("shop#1"); $("#card .pulls button").click(); $("#filters").click(); $("#help").click(); },
   theme: async () => { await open(); $("#themes").click(); await until(menu, "the menu"); },
 };
 for (const [name, enters] of Object.entries(PAGES)) {

@@ -24,7 +24,7 @@ const mem = recall();
 
 // What scrolls a list or a journal: itself, but on a phone the page, which has one of them at a time. What is out of sight has
 // no scroll, so none is read of it or given to it.
-const phone = matchMedia("(max-width: 599px)"), inSight = box => box.checkVisibility();
+const phone = matchMedia("(max-width: 599px), (max-height: 559px) and (max-width: 950px)"), inSight = box => box.checkVisibility();
 const rolls = box => !phone.matches ? box : inSight(box) ? document.documentElement : { scrollTop: 0 };
 // Where the pages a phone's reader left had been scrolled to.
 const tops = {};

@@ -572,6 +572,8 @@ function boxes() {
 }
 // The filters as the page first opens with them.
 const unsifted = () => [...off].join() === "tracking" && !isles.some(r => gone.has(r.name)) && !only && synced && !chain;
+// In a narrow window the filters are folded, and the graph takes the room they leave.
+$("filters").onclick = () => { $("filters").setAttribute("aria-expanded", String($("filters").ariaExpanded !== "true")); redraw(); };
 $("reset").onclick = () => { off.clear(); off.add("tracking"); gone.clear(); only = false; synced = true; chain = null; sieve(); card(); };
 
 // A repository with nothing to draw takes a line under the scene and no island.

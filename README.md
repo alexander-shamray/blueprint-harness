@@ -987,13 +987,19 @@ reset` for everything the laptop serves, delete `artifacts/viewer/host` and star
 the viewer again. To shut out a lost phone, delete `artifacts/viewer/key` as well:
 every browser then needs the new link.
 
-Under 600 px only the page scrolls, and in the graph the graph. The list, the
-journal and the search are a screen each: a tap on a task opens its journal from
+On a window under 600 px wide, or under 560 px high and at most 950 px wide, as a
+phone on its side is, only the page scrolls, and in the graph the graph. The list,
+the journal and the search are a screen each: a tap on a task opens its journal from
 the newest line, and the phone's own Back, or *Назад* at the top, returns to the
 same place in the list. The signs of the header stand at the top of each, and
-the resources over the list and the graph alone. The journal's selects, its search and *следить за
+the resources over the list alone. The journal's selects, its search and *следить за
 новым* are one line that says what is chosen, and a tap on it unfolds them. The
 title in a night's row has a line of its own.
+
+A foldable that is opened has the list and the journal side by side. Where its
+column is narrow, a title has a line of its own there too, and a run's four numbers
+stand two by two. Up to 950 px the graph's filters are one line, *Фильтры*, which a
+tap unfolds, and the resources leave the graph its room.
 
 An open app that loses the laptop says there is no connection and since when what
 it shows stands, and reads again by itself. It keeps nothing for later, so one
@@ -1227,7 +1233,12 @@ and `test_page_answers.py` the cards that take an answer in one more
 browser, against the server's own handler. `test_page_phone.py` works the page at
 a phone's and a foldable's sizes in three more, by made-up touches, and
 `test_page_screens.py` a phone's screens, their one scroll and the way back in
-two. `test_page_touch.py` holds in two more which tap brings a tooltip out,
+two. `test_page_fit.py` measures every screen at eight sizes of a tall phone and of
+a foldable, closed and opened, upright and on their sides, and at the same sizes
+with the system's type a third larger, which it takes for a window as much
+narrower: no column or title of a few letters, no word broken inside, one scroll,
+nothing past the edge, and 44 px for a finger. `test_page_touch.py` holds in two more which tap
+brings a tooltip out,
 `test_temperatures.py` the laptop's temperatures, as read and as shown, and
 `test_page_load.py` what a task takes of the machine.
 
@@ -1272,9 +1283,9 @@ change to one touches that part's files and its suite:
 | The head, the pages' switch and the settings | `frame.js`, `frame.css` | |
 
 `words.js` holds the words and helpers every part uses, `record.js` what the
-browser keeps, `search.js` the engine of both searches and `start.js` the start,
-which runs last. `look.css` holds the skins and `screens.css` the rules of a
-narrow window, a phone and a finger. `shared.py` is what the readings share.
+browser keeps, `search.js` the engine of both searches and `start.js` the start, which runs last. `look.css`
+holds the skins and `screens.css` the rules of a narrow window, a phone and a finger.
+`shared.py` is what the readings share.
 
 The scripts are ES modules, with no package and no build. The server gives
 those `PARTS` in `run_viewer.py` lists, each at its own address under the same
