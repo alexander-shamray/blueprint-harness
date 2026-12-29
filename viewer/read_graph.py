@@ -366,7 +366,7 @@ class Graph:
                      for bump in pulls.get("bumps", ())]
             asked = {number: self._answers(each, held[f"#{number}"][2] if f"#{number}" in held else {})
                      for (repo, number), each in questions.items() if repo == name}
-            self._strangers(name, read, kept, asked, held)
+            self._strangers(name, read, kept, asked)
             self.answered[name] = {f"#{number}": (each.answered or each.refused, each.holds)
                                    for number, each in asked.items() if each.answered or each.refused}
             try:

@@ -248,7 +248,7 @@ class Answers:
                 each["id"] = f"{at.astimezone():%d.%m.%Y}"
         return found
 
-    def _strangers(self, name, read, kept, asked, held):
+    def _strangers(self, name, read, kept, asked):
         """Leave each issue of `read` that a stranger opened the answer that settles it still, whichever run kept it, and
         no other: no night takes such a one, so its answer is spent by what is new there and by no night's end."""
         for issue in filter(conduct_board.is_stranger, read.get("issues", ())):
@@ -256,8 +256,7 @@ class Answers:
             if number in asked and asked[number].open:
                 continue
             if conduct_board.answer_stands(issue, read.get("read"), newest):
-                entry = held[f"#{number}"][2] if f"#{number}" in held else {}
-                asked[number] = self._answers([(newest["id"], newest)], entry)
+                asked[number] = self._answers([(newest["id"], newest)], {})
             elif number in asked:
                 asked[number].answered = asked[number].holds = ""
 
