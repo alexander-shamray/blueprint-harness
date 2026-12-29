@@ -3,6 +3,7 @@ import { $ } from "./words.js";
 import { NEW, mem } from "./record.js";
 import { openAt, seek } from "./journal.js";
 import { pickAt } from "./graph.js";
+import { scrolledTo, holdAt } from "./renew.js";
 import { PAGES, named, go, runs, turnTo } from "./frame.js";
 
 {
@@ -16,6 +17,7 @@ import { PAGES, named, go, runs, turnTo } from "./frame.js";
   for (const name of ["all", "follow"]) $(name).checked = mem[name];
   $("archive").open = mem.archive;
   if (log) seek(log, log === mem.run ? mem : {});
-  turnTo(page ?? (PAGES.includes(mem.page) ? mem.page : "log"));
+  const to = page ?? (PAGES.includes(mem.page) ? mem.page : "log"), at = scrolledTo();
+  turnTo(to, at?.[0]); if (at && to !== "log") holdAt(at);
 }
 runs();

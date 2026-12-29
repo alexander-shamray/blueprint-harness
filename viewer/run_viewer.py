@@ -6,6 +6,7 @@ It reads runs, task lists, transcripts and GitHub, and writes artifacts/viewer/ 
 
 import argparse
 import contextlib
+import hashlib
 import hmac
 import json
 import os
@@ -61,6 +62,7 @@ PARTS = {f"/page/{name}.js": (HERE / "page" / f"{name}.js", "text/javascript") f
     "journal",
     "graph",
     "lookup",
+    "renew",
     "frame",
     "start")}
 STYLES = ("look", "resources", "frame", "lists", "owner", "tasks", "journal", "lookup", "graph", "screens")
@@ -118,9 +120,16 @@ def phone_of(root):
     return name
 
 
+def page_version():
+    """What tells one state of the page's files from another. They are read anew, as they are for each answer."""
+    files = [HERE / "page.html", *(file for file, _ in PARTS.values()), *(HERE / "page" / f"{name}.css" for name in STYLES)]
+    return hashlib.sha256(b"".join(hashlib.sha256(file.read_bytes()).digest() for file in files)).hexdigest()[:16]
+
+
 def paged(nonce, token):
     """The page with the style of its parts in it, for one answer."""
     page = (HERE / "page.html").read_text(encoding="utf-8").replace("NONCE", nonce).replace("ANSWER-TOKEN", token)
+    page = page.replace("PAGE-VERSION", page_version())
     return page.replace(
         "STYLE",
         "".join((HERE / "page" / f"{name}.css").read_text(encoding="utf-8") for name in STYLES))
@@ -243,7 +252,8 @@ def handler(runs, port, key, phone=""):
                     file, kind = served
                     return self._send(200, kind, file.read_bytes())
                 if url.path == "/api/runs":
-                    return self._json(200, runs.overview(*(50, True) if query.get("all") else (5,)))
+                    told = runs.overview(*(50, True) if query.get("all") else (5,))
+                    return self._json(200, {"page": page_version(), **told})
                 if url.path == "/api/graph":
                     return self._json(200, runs.graph())
                 if url.path == "/api/search":

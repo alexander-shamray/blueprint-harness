@@ -48,6 +48,7 @@ STYLE</style>
   <div id="runs"><div class="bones" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span></div></div>
   <details id="archive"><summary>Архив <small id="pastcount"></small></summary>
     <label><input type="checkbox" id="all"> и более старые запуски</label><div id="past"></div></details>
+  <button id="version" class="plain dim" type="button"></button>
 </nav>
 <div id="split" role="separator" aria-orientation="vertical" aria-controls="list" aria-label="Ширина списка" tabindex="0"
   title="Потяните, чтобы изменить ширину; двойной щелчок вернёт исходную"></div>
@@ -97,6 +98,8 @@ STYLE</style>
 "use strict";
 // Empty where the page is only read: by the phone's name.
 const TOKEN = "ANSWER-TOKEN";
+// The version of the page this one was loaded as.
+const BUILT = "PAGE-VERSION";
 </script>
 <script type="module" nonce="NONCE" src="/page/words.js"></script>
 <script type="module" nonce="NONCE" src="/page/record.js"></script>
@@ -108,6 +111,7 @@ const TOKEN = "ANSWER-TOKEN";
 <script type="module" nonce="NONCE" src="/page/journal.js"></script>
 <script type="module" nonce="NONCE" src="/page/graph.js"></script>
 <script type="module" nonce="NONCE" src="/page/lookup.js"></script>
+<script type="module" nonce="NONCE" src="/page/renew.js"></script>
 <script type="module" nonce="NONCE" src="/page/frame.js"></script>
 <script type="module" nonce="NONCE" src="/page/start.js"></script>
 </body>
