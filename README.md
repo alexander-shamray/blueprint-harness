@@ -1220,6 +1220,20 @@ two. `test_page_touch.py` holds in two more which tap brings a tooltip out,
 `test_temperatures.py` the laptop's temperatures, as read and as shown, and
 `test_page_load.py` what a task takes of the machine.
 
+`viewer/draw_pictures.py` draws the viewer's pictures under `docs/images/` over
+a made-up run in the same browser, each at the size, theme and skin its
+`PICTURES` names. After a change to how the page looks, draw them anew and look
+at each before committing it:
+
+```bash
+py -3.14 -m viewer.draw_pictures                  # every one
+py -3.14 -m viewer.draw_pictures resources-light  # one, by its name
+```
+
+A picture this file links is a line of `PICTURES`, which
+`test_draw_pictures.py` holds, with its size. The run's repositories, tasks and
+addresses are invented in the script: nothing of a real run goes into it.
+
 `harness_sync/tests/test_main_red_retry.py` takes some ten to fifteen minutes on
 Windows and is not hung: each call its simulated GitHub answers starts several
 processes in Git Bash, which Linux does in a fraction of the time. A run of its
