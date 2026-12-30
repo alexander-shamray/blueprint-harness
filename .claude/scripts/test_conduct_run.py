@@ -1835,7 +1835,6 @@ print(json.dumps({"is_error": False, "result": prompt}))
 """
 
 
-@unittest.skipUnless(os.name == "nt", "the conductor's processes are Windows'")
 class ARedMainsNextTry(Runs):
     """main-red-retry.yml started for a try that is due in a private target, once."""
 
@@ -1938,6 +1937,7 @@ class ARedMainsNextTry(Runs):
             self.assertEqual([f"o/{BACKEND} --due"], cr._tries_due(cb.repositories([BACKEND])[0]))
 
 
+@unittest.skipUnless(os.name == "nt", "the conductor's processes are Windows'")
 class ARealChild(Runs):
     def test_a_started_session_is_watched_to_its_end_and_its_night_read(self):
         session = self.put(self.parent / "session.py", SESSION)
