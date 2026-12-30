@@ -1639,12 +1639,14 @@ def lifts(issue):
     return bool(issue.get("text_day") and issue.get("text_alone") and not issue.get("row_asks"))
 
 
-def still_asked(questions, read):
-    """(repository, number) of each issue a question names, but for one paused until a day that has come where each was
-    answered before it: such an answer settled the issue until that day and no longer."""
+def still_asked(questions, read, agreed=None):
+    """(repository, number) of each issue a question names, but for one whose day has come where each was answered
+    before it: such an answer settled the issue until that day and no longer. The day is the one it is paused until, or
+    the one `agreed` gives (`_agreed_days`), the later where it has both."""
     today = date.today().isoformat()
     came = {(name, issue["number"]): issue["day"] for name, found in read.items() for issue in found["issues"]
             if issue["class"] == "paused" and "" < (issue.get("day") or "") <= today}
+    came.update({key: max(day, came.get(key, "")) for key, day in (agreed or {}).items() if day <= today})
     return {key for asked in questions.values() if (key := (asked["repo"], asked["issue"])) not in came
             or not asked["answered"] or moment(asked["answered"]).date().isoformat() >= came[key]}
 
@@ -4334,12 +4336,13 @@ def freed_rows(directory, steps, name):
 
 def unasked(directory, marked=()):
     """`<repo>#<n>` of each issue the last survey shows waiting on the owner, or `marked` (repository, number) pairs
-    name, that no question of the run still names (`still_asked`), but for one paused until a day to come: the rule that
+    name, that no question of the run still names (`still_asked`), but for one put to a day to come: the rule that
     such an issue becomes a question otherwise rests on the session finding it in a survey's listing, and one missed
     leaves executors idle with nothing saying why. A stranger's issue is no night's to take, so an answer any run kept
     to it settles it until something new happens on it, and then it is to be asked again."""
     questions, read = load(directory, "questions.json"), load(directory, "survey.json")
-    named = still_asked(questions, read)
+    agreed = _agreed_days(directory, read.keys() | {name for name, _ in marked})
+    named = still_asked(questions, read, agreed)
     waiting = {(questions[qid]["repo"], questions[qid]["issue"]) for qid in _open(questions)}
     kept, settled = kept_answers(_of_every_run("questions.json")), set()
     for name, issue in ((name, issue) for name in read for issue in read[name]["issues"]):
@@ -4351,19 +4354,20 @@ def unasked(directory, marked=()):
                 named.discard(key)
     found = {(name, issue["number"]) for name in read for issue in read[name]["issues"]
              if issue["class"] in ASKED and not put_to_a_day(issue)}
-    found = (found | set(marked)) - named - settled
-    found -= _on_a_day(directory, {name for name, _ in found})
+    today = date.today().isoformat()
+    found = (found | set(marked)) - named - settled - {key for key, day in agreed.items() if day > today}
     return [f"{name}#{number}" for name, number in sorted(found, key=lambda key: (_rank(key[0]), key))]
 
 
-def _on_a_day(directory, names):
-    """(repository, number) of each row of `names` whose `OWNER` stands beside a day to come: the owner has agreed to it,
-    so until that day there is nothing to ask."""
-    repos, found = scope(directory), set()
+def _agreed_days(directory, names):
+    """{(repository, number): day} of each row of `names` whose `OWNER` stands beside a day, the last where it names
+    several: the owner has agreed to it, so until that day there is nothing to ask."""
+    repos, found = scope(directory), {}
     for repo in (repos[name] for name in names & repos.keys() if not repos[name].held):
         with contextlib.suppress(OSError, TypeError, ValueError, Refusal):
-            found |= {(repo.name, row.number) for row in parse_tasks(_read(repo.tasks)).remaining
-                      if max(owners_days(row.cells[DEPENDS]), default=date.min) > date.today()}
+            rows = parse_tasks(_read(repo.tasks)).remaining
+            found.update({(repo.name, row.number): days[-1].isoformat() for row in rows
+                          if (days := owners_days(row.cells[DEPENDS]))})
     return found
 
 

@@ -4348,6 +4348,40 @@ class TheQuestions(Workspace):
         questions[qid]["answered"] = at.astimezone(timezone.utc).isoformat(timespec="milliseconds")
         cb.save(self.run_dir, "questions.json", questions)
 
+    def test_an_answer_before_the_agreed_day_of_an_owners_row_settles_it_until_that_day_alone(self):
+        self.put(self.parent / BACKEND / ".claude" / "scripts" / "issue_decisions.py", DECISIONS)
+        self.surveyed(8)
+        self.planned(step("s1"))
+        day = date.today()
+
+        def agreed(*ahead):
+            days = " and ".join(str(day + timedelta(days=each)) for each in ahead)
+            self.tasks(BACKEND, task_row(8, f"OWNER, {days}; the rewrite" if ahead else "OWNER; the rewrite"))
+        agreed(0)
+        self.ask("Which day?", "--issue", f"{BACKEND}#8")
+        self.assertEqual([], self.unasked(), "an open question names it")
+        self.assertEqual(0, self.answer("Q1")[0])
+        self.assertEqual([], self.unasked(), "answered on its day")
+        self.answered_at("Q1", datetime.now().astimezone() - timedelta(days=5))
+        again = [f"unasked {BACKEND}#8"]
+        for ahead, said in (
+            ((1,), []),
+            ((0,), again),
+            ((-1,), again),
+            ((-9,), []),
+            ((-9, 0), again),
+            ((-9, 1), []),
+            ((), [])
+        ):
+            agreed(*ahead)
+            with self.subTest(ahead=ahead):
+                self.assertEqual(said, self.unasked())
+        agreed(-1)
+        self.ask("Its day has come. Now what?", "--issue", f"{BACKEND}#8")
+        self.assertEqual([], self.unasked(), "asked again")
+        self.assertEqual(0, self.answer("Q2")[0])
+        self.assertEqual([], self.unasked(), "answered after its day")
+
     def test_an_answer_in_the_first_minute_of_the_day_here_is_one_of_that_day(self):
         # An answer is kept in UTC, whose day is another one for some hours wherever the clock here is not on it.
         self.put(self.parent / BACKEND / ".claude" / "scripts" / "issue_decisions.py", DECISIONS)
