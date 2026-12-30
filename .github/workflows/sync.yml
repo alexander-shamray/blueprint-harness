@@ -305,6 +305,7 @@ jobs:
       checks: read
     outputs:
       red: ${{ steps.read.outputs.red }}
+      copies_alone: ${{ steps.read.outputs.copies_alone }}
     steps:
       - name: Tell a red job from a superseded one
         id: read
@@ -329,6 +330,12 @@ jobs:
             echo "::error::$1 failed three reads, so this run is told neither red nor superseded"
             exit 1
           }
+          # A stale copy leaves no target behind, so it files under a title of its own; beside a job that failed or
+          # was cancelled the run files as a sync's, since that one may have left a target.
+          if jq -e '.copies.result != "success" and (del(.copies) | all(.[]; .result == "success" or .result == "skipped"))' \
+            <<<"$NEEDS" > /dev/null; then
+            echo 'copies_alone=true' >> "$GITHUB_OUTPUT"
+          fi
           if jq -e 'any(.[]; .result == "failure")' <<<"$NEEDS" > /dev/null; then
             echo 'red=true' >> "$GITHUB_OUTPUT"
             exit 0
@@ -374,9 +381,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          COPIES_ALONE: ${{ needs.sync-red.outputs.copies_alone }}
         run: |
           set -euo pipefail
           title='A sync run failed, so a target may be behind the payload'
+          # `gh-issue-owned.sh` lets a night launch an issue of either title, by the exact words.
+          [ "$COPIES_ALONE" != true ] || title='A copy under targets/ is stale, though every sync passed'
           # A list as long as its limit may be cut, and a listing that cannot see
           # the open issue files a second one, so it is refused.
           list=$(gh issue list --state open --label bug --limit 1000 --json number,title,author)
@@ -388,6 +398,23 @@ jobs:
             | .[0].number // empty' <<<"$list")
           if [ -n "$open" ]; then
             gh issue comment "$open" --body "Red again at $GITHUB_SHA: $RUN_URL"
+          elif [ "$COPIES_ALONE" = true ]; then
+            printf '%s\n' \
+              "The \`copies\` job of a \`Sync\` run did not pass at $GITHUB_SHA: $RUN_URL" \
+              '' \
+              '## Severity' \
+              '' \
+              'medium' \
+              '' \
+              'No target is behind the payload for it: every sync of that run passed. A copy' \
+              'under `targets/` is stale, and the job says what keeps it so; where it names a' \
+              'pull request, repair that one, and a night here lands it' \
+              '(README.md, *The sync workflow*).' \
+              '' \
+              'This stops no landing. Close this issue once a `Sync` run is green.' \
+              '' \
+              'Filed by the sync-issue job in sync.yml, not by hand or by a sweep.' |
+              gh issue create --title "$title" --label bug --label code --label medium --body-file -
           else
             printf '%s\n' \
               "A \`Sync\` run did not pass at $GITHUB_SHA: $RUN_URL" \

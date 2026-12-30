@@ -55,6 +55,7 @@ class OwnedIssues(unittest.TestCase):
             "main is red: ci",
             "main is red: Broker permissions",
             "A sync run failed, so a target may be behind the payload",
+            "A copy under targets/ is stale, though every sync passed",
             "drift pin is behind blueprint-backend's main",
             "Action pins are behind their newest release",
             "The harness suite's slices are out of balance",
@@ -101,6 +102,7 @@ class OwnedIssues(unittest.TestCase):
         self.assertEqual(
             [
                 '"A sync run failed, so a target may be behind the payload"',
+                '"A copy under targets/ is stale, though every sync passed"',
                 '"drift pin is behind blueprint-backend\'s main"',
                 '"Action pins are behind their newest release"',
                 '"The harness suite\'s slices are out of balance"'],
