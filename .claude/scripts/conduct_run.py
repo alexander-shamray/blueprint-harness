@@ -102,7 +102,7 @@ PROBE = 30
 # How long the listener waits once it sees a change, so that issues filed together are one wake.
 SETTLE = 120
 # The conditions GitHub alone can tell.
-FROM_GITHUB = ("pr-merged", "sync-pr-open", "issue-closed", "checks-green")
+FROM_GITHUB = ("pr-merged", "sync-pr-open", "copies-pr-open", "issue-closed", "checks-green")
 SLEEP = time.sleep
 SPAWN = subprocess.Popen
 # A process group and a console of its own, so the child goes on when its waiter or the session ends.
@@ -318,13 +318,15 @@ def _pull(repo, number):
         raise Refusal(f"pr-state.sh {number} did not print a pull request") from None
 
 
-def _sync_take(repo):
-    """The sync pull request a night there would take, as `sync_pr.py list` prints it, or None."""
+def _sync_take(repo, key="take"):
+    """The sync pull request a night there would take, as `sync_pr.py list` prints it, or None; with `copies`, the one
+    that refreshes the harness's copies of its targets' configs, which a checkout behind that key has none of."""
     code, out, err = _child([sys.executable, ".claude/scripts/sync_pr.py", "list"], repo.path)
     if code:
         raise Refusal(f"sync_pr.py list exited {code}: {one_line(err, 200)}")
     try:
-        take = json.loads(out)["take"]
+        listed = json.loads(out)
+        take = listed.get(key) if key == "copies" else listed[key]
         if take is None or _number(take["number"]):
             return take
     except (ValueError, LookupError, TypeError):
@@ -365,6 +367,23 @@ def _sync_opened(repo):
     raise Refusal(f"gh pr view {take['number']} did not print when it was opened")
 
 
+def _copies_open(repo):
+    """The open pull request that refreshes the harness's copies of its targets' configs, or None."""
+    return _sync_take(repo, "copies")
+
+
+def _copies_opened(repo):
+    """When the head of the pull request that refreshes the copies was written, or None where none is open: the workflow
+    writes a new head on the open one, which a night may not have seen either."""
+    row = _copies_open(repo)
+    if row is None:
+        return None
+    at = _gh(repo, "api", f"repos/{repo.slug}/commits/{row['oid']}", "--jq", ".commit.committer.date").strip()
+    if moment(at):
+        return at
+    raise Refusal(f"gh api did not print when the head of #{row['number']} was written")
+
+
 def condition(repo, cond):
     """`met`, why it can no longer be, or None while it is still to come. A read that fails is a Refusal."""
     kind, number = cond["type"], cond.get("number")
@@ -374,6 +393,8 @@ def condition(repo, cond):
         return {"MERGED": "met", "CLOSED": f"PR #{number} was closed unmerged"}.get(_pull(repo, number))
     if kind == "sync-pr-open":
         return "met" if _sync_open(repo, number) else None
+    if kind == "copies-pr-open":
+        return "met" if _copies_open(repo) else None
     if kind == "issue-closed":
         state = foreign_state(repo.path, repo.slug, number)
         if state not in ("OPEN", "CLOSED"):
@@ -409,9 +430,9 @@ def _wait(directory, step, held):
                 outcome = f"could not be read: {one_line(error, 200)}" if misses >= MISSES else None
             # A sync opened after a night launched is a change that night may not have seen, though it was open
             # before anyone waited for it (_brought). A date that does not read leaves the wait judged as before.
-            if outcome == "met" and cond["type"] == "sync-pr-open":
+            if outcome == "met" and cond["type"] in ("sync-pr-open", "copies-pr-open"):
                 with contextlib.suppress(Refusal):
-                    seen = {"opened": _sync_opened(repo)}
+                    seen = {"opened": (_sync_opened if cond["type"] == "sync-pr-open" else _copies_opened)(repo)}
         slept = timedelta(seconds=_told_slept(directory, held.look()))
         limit = limit and limit + slept
         if outcome is None and limit and now() >= limit:
@@ -626,11 +647,32 @@ def _own_start(runs, sent):
     return min(near, key=apart, default=None)
 
 
+def copies_due(directory, harness):
+    """Name the pull request that refreshes the harness's copies of its targets' configs where no night is ahead there
+    to land it, once for each head: a night that left one has said why."""
+    steps = plan(directory)
+    if (harness.name not in scope(directory) or harness.name in paused(steps)
+            or any((step["kind"], step["repo"]) == ("run", harness.name) and step["status"] in ("pending", "running")
+                   for step in steps)):
+        return None
+    row = _copies_open(harness)
+    if row is None or load(directory, "sync.json").get("copies") == row["oid"]:
+        return None
+    with state_lock(directory):
+        save(directory, "sync.json", {**load(directory, "sync.json"), "copies": row["oid"]})
+    return f"copies: {harness.name}#{row['number']} refreshes targets/, and no night is ahead there"
+
+
 def sync_due(directory):
+    """What `_cut_due` started or `copies_due` found, or None."""
+    harness = _harness()
+    return _cut_due(directory, harness) or copies_due(directory, harness)
+
+
+def _cut_due(directory, harness):
     """Dispatch sync.yml on main where a target's pause has ended, a sync waits on a fix that has closed, one was put
     off for the hour, or the schedule is overdue, and say why; None where none is so, or where a run is waiting or still
     running. A start for the targets it names counts for those alone."""
-    harness = _harness()
     if said := _resumed(directory, harness):
         return said
     tip, sent, runs = _main_tip(harness), load(directory, "sync.json"), _sync_runs(harness)

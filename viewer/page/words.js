@@ -60,6 +60,7 @@ const KINDS = { run: "ночь", wait: "ожидание", ask: "вопрос" }
 // What a wait is for, by its condition, in the case both "ждёт" and "ожидание" take.
 const WAITS = { "pr-merged": s => `слияния PR ${s.repo}#${s.cond.number}`, "issue-closed": s => `закрытия ${s.repo}#${s.cond.number}`,
   "checks-green": s => `зелёных проверок PR ${s.repo}#${s.cond.number}`, "sync-pr-open": s => `PR синхронизации в ${s.repo}`,
+  "copies-pr-open": s => `PR с копиями конфигов в ${s.repo}`,
   "dispatch-run-closed": s => `конца ночи, запущенной вами в ${s.repo}`, date: s => until(s.cond), "limit-reset": s => `сброса лимита ${until(s.cond)}` };
 const clock = at => at ? new Date(at).toLocaleTimeString("ru", { hour12: false }) : "";
 const day = at => at ? new Date(at).toLocaleString("ru", { dateStyle: "short", timeStyle: "short" }) : "";

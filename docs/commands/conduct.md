@@ -224,10 +224,11 @@ A wait's `cond` is `{"type": …, "number": …, "until": …}`:
 | `checks-green` | Every check of pull request `number` passed; one failed, the step fails |
 | `issue-closed` | Issue `number` is closed |
 | `sync-pr-open` | The repository has a harness sync open; with `number`, one other than that pull request |
+| `copies-pr-open` | The harness has the pull request that refreshes `targets/` open |
 | `dispatch-run-closed` | No night the owner started is open there |
 | `date`, `limit-reset` | `until` has come |
 
-On the first five `until` is optional, and a deadline: the step fails once it
+On the first six `until` is optional, and a deadline: the step fails once it
 passes. The repository may be `null` for the last two and for an `ask`.
 
 The session writes the plan because ordering across repositories is judgement,
@@ -1115,6 +1116,16 @@ is that pull request: it stays open until the new sync's opening closes it,
 and would otherwise meet the wait at once. A sync handed back `taken again
 once closed` needs no new cut: its issue's close is news, and a night takes
 the same head again.
+
+**The pull request that refreshes `targets/` gets a night** (#1805). A night in
+the harness lands it by itself (`docs/commands/dispatch.md`, *The copies of the
+targets' configs*), but no issue asks for that night. So where the same pass
+starts no sync and finds that pull request open, with the harness in the run's
+scope, not on pause, and no night there pending or running, the listener ends
+with `copies: <repo>#<n> refreshes targets/, and no night is ahead there`. The
+session plans a `copies-pr-open` wait there and a `run` after it whose trigger
+names the wait. It is said once for each head, kept in `sync.json`: a night that
+left one has said why in its report.
 
 **A paused repository's syncs are held** (#1705). Each night's request for a
 sync used to open one in every target, those with no night to take it too, and
