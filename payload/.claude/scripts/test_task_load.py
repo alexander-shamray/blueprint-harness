@@ -19,6 +19,8 @@ import machine_load
 import task_load as tl
 
 GB = 1 << 30
+# The programs of the made-up executor and one of another task, as a reading of the machine names who holds a work.
+CLAUDE, SUITE, OTHER = [[10, 1]], [[11, 2], [10, 1]], [[99, 3]]
 
 
 class LoadCase(unittest.TestCase):
@@ -187,25 +189,46 @@ class ShareTests(FigureCase):
 
     def test_containers_of_one_image_are_told_apart_by_the_process_and_the_directory(self):
         self.reads(
-            work("containers", "session:a", 3.0, GB, places=[], pids=[11]),
-            work("containers", "session:b", 5.0, GB, places=[], pids=[99]),
-            work("containers", "project:a", 1.0, GB, places=["c:/shop/w/a/deploy"], pids=[]),
-            work("containers", "project:b", 2.0, GB, places=["c:/shop/w/ab"], pids=[]))
+            work("containers", "session:a", 3.0, GB, places=[], holders=[SUITE]),
+            work("containers", "session:b", 5.0, GB, places=[], holders=[OTHER]),
+            work("containers", "project:a", 1.0, GB, places=["c:/shop/w/a/deploy"], holders=[]),
+            work("containers", "project:b", 2.0, GB, places=["c:/shop/w/ab"], holders=[]))
         self.pass_by(2)
         self.assertEqual({"own": (2, GB), "containers": (4, 2 * GB), "checks": (0, 0)}, self.parts())
 
     def test_containers_stay_the_tasks_once_its_test_process_ended(self):
-        self.reads(work("containers", "session:a", 3.0, places=[], pids=[11]))
+        self.reads(work("containers", "session:a", 3.0, places=[], holders=[SUITE]))
         self.pass_by(0)
-        self.reads(work("containers", "session:a", 3.0, places=[], pids=[]))
-        self.pass_by(0)
+        self.load.read = lambda: tl.Reading(self.spent, {10: tl.Taken("claude.exe", 1, 0, GB)})
+        for _ in range(2):
+            self.pass_by(0)
         self.assertEqual(3, self.told()["parts"]["containers"]["threads"])
 
+    def test_a_container_two_tasks_hold_is_neithers(self):
+        self.reads(work("containers", "container:sql", 6.0, places=[], holders=[SUITE, OTHER]))
+        self.pass_by(0)
+        self.assertEqual((0, []), (self.told()["threads"], self.told()["claims"]))
+
+    def test_a_container_of_another_tasks_worktree_is_not_its_by_a_connection(self):
+        self.reads(work("containers", "project:b", 6.0, places=["c:/shop/.claude/worktrees/b"], holders=[SUITE]))
+        self.pass_by(0)
+        self.assertEqual([], self.told()["claims"])
+
+    def test_a_client_never_seen_is_its_by_the_program_that_started_it(self):
+        self.reads(work("containers", "container:sql", 6.0, places=[], holders=[[[50, 9], *SUITE]]))
+        self.pass_by(0)
+        self.assertEqual(6, self.told()["threads"])
+
+    def test_a_pid_handed_out_again_is_not_its(self):
+        self.reads(work("containers", "container:sql", 6.0, places=[], holders=[[[11, 9]]]))
+        self.pass_by(0)
+        self.assertEqual([], self.told()["claims"])
+
     def test_a_build_and_the_programs_of_another_distribution_go_by_who_asked_now(self):
-        self.reads(work("builds", "builds", 3.0, pids=[11]), work("distribution", "distribution", 2.0, pids=[10]))
+        self.reads(work("builds", "builds", 3.0, holders=[SUITE]), work("distribution", "distribution", 2.0, holders=[CLAUDE]))
         self.pass_by(1)
         self.assertEqual({"own": (3, GB), "containers": (3, 0), "checks": (0, 0)}, self.parts())
-        self.reads(work("builds", "builds", 3.0, pids=[]), work("distribution", "distribution", 2.0, pids=[]))
+        self.reads(work("builds", "builds", 3.0, holders=[]), work("distribution", "distribution", 2.0, holders=[]))
         self.pass_by(1)
         self.assertEqual({"own": (2, GB), "containers": (1.5, 0), "checks": (0, 0)}, self.parts())
 
