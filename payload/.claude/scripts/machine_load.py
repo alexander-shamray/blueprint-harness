@@ -324,11 +324,14 @@ def _shared(used, whole, counted):
 def _runner_of(group, runners, jobs, kept, homes, engine):
     """The runner whose job started a group, by the directory it mounts or a connection held to a port of it."""
     key = group[0].group
-    for name, one in runners.items():
-        if any(at == homes[name] or at.startswith(f"{homes[name]}/") for each in group for at in each.places):
-            return name
     # The runner may be gone, or on its next job, while what the job started is still up.
     on = {name: "{repo}:{branch}:{pr}".format(**jobs[name]) for name in runners}
+    # Kept by the container and not the group: a project the next job raises anew has the old name and new containers.
+    mounted = {name for name in runners for each in group
+               if any(at == homes[name] or at.startswith(f"{homes[name]}/") for at in each.places)
+               and kept["runners"].setdefault(each.id, f"{name}:{on[name]}") == f"{name}:{on[name]}"}
+    if mounted:
+        return min(mounted)
     was = kept["runners"].get(key)
     for name, job in on.items():
         if was == f"{name}:{job}":
@@ -381,7 +384,7 @@ def take(kept, at, source=None):
         seen = {"remotes": {}, **lasting}
         works, left = _works(was, now, containers, table, threads["machine"], seen, source)
         held = sum(work["memory"] for work in works)
-        live = {one.group for one in containers}
+        live = {key for one in containers for key in (one.group, one.id)}
         for name in lasting:
             next_one[name] = {key: value for key, value in lasting[name].items() if key in live}
     whole = memory["machine"] + memory["docker"]
