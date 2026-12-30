@@ -340,6 +340,10 @@ class WhatANightMayLand(CopiesCase):
         self.forge(SHOP, json.dumps(config("o/shop", local=["evil.py"])) + "\n")
         self.fault(f"{SHOP} is not what o/shop's main gives now")
 
+    def test_a_copy_whose_line_endings_alone_differ(self) -> None:
+        self.forge(SHOP, self.gh.live["o/shop"].replace("\n", "\r\n"))
+        self.fault(f"{SHOP} is not what o/shop's main gives now")
+
     def test_a_target_that_moved_since(self) -> None:
         self.move("shop", local=["later.py"])
         self.fault(f"{SHOP} is not what o/shop's main gives now")

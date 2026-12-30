@@ -1,5 +1,6 @@
 """Bring the copies under `targets/` level with the public targets' configs, by one pull request here."""
 
+import hashlib
 import json
 import tempfile
 from dataclasses import dataclass, field
@@ -92,15 +93,18 @@ def _copy_of(repo: str, live: str, private_names: list[str]) -> str:
     return text
 
 
-def _shown(harness: Path, rev: str, path: str) -> str | None:
+def _at(harness: Path, rev: str, path: str) -> object:
     try:
-        return _git(harness, "show", f"{rev}:{path}")
+        return _parsed(_git(harness, "show", f"{rev}:{path}"))
     except SyncError:
         return None
 
 
-def _at(harness: Path, rev: str, path: str) -> object:
-    return _parsed(_shown(harness, rev, path))
+def _is(harness: Path, rev: str, path: str, text: str) -> bool:
+    """Whether `rev` holds a plain file of exactly this text there, by its blob's id: `_git` reads CRLF as LF."""
+    data = text.encode("utf-8")
+    blob = hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
+    return _git(harness, "ls-tree", rev, "--", path) == f"100644 blob {blob}\t{path}\n"
 
 
 def _changed(harness: Path, older: str, newer: str) -> set[str]:
@@ -188,8 +192,8 @@ def _update(harness: Path, base: str, wanted: dict[str, str], unread: set[str], 
     copies = {path for path in changed if path.startswith("targets/")}
     moved = _changed(harness, fork, "HEAD") & copies
     holds = (copies - unread == set(wanted)
-             # By its text, as `judge` compares it, so that a copy a night would refuse is written again here.
-             and all(_shown(harness, tip, path) == text for path, text in wanted.items())
+             # As `judge` compares it, so that a copy a night would refuse is written again here.
+             and all(_is(harness, tip, path, text) for path, text in wanted.items())
              and not moved)
     if holds and not ours:
         return True
@@ -252,8 +256,7 @@ def judge(harness: Path, own: str, gh: GhRunner, api: GhRunner) -> Judged | None
         except ConfigError as exc:
             faults.append(f"{repos[path]}'s {CONFIG} cannot be copied to {path}: {exc}")
             continue
-        plain = _git(harness, "ls-tree", tip, "--", path).startswith("100644 blob ")
-        if want is None or not plain or _shown(harness, tip, path) != want:
+        if want is None or not _is(harness, tip, path, want):
             faults.append(f"{path} is not what {repos[path]}'s main gives now; the next sync run writes it again")
     return Judged(number, tip, faults)
 
