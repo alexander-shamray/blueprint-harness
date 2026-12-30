@@ -1,4 +1,4 @@
-"""Land the pull request that refreshes the copies under `targets/`, which a night starts as `sync_pr.py land-copies`.
+"""Land the pull request that refreshes the copies under `targets/`, which a night starts as `sync_pr.py land-copies <run>`.
 
 It merges only what `harness_sync.copies.judge` proves, on green, by the gates `/ship` step 6 names. Its one line opens
 `landed`, `none`, `waits` (exit 3: a later look may land it) or `owner` (exit 1: no night lands this head).
@@ -12,6 +12,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(1, str(ROOT))
 
+import dispatch_run
 import sync_pr
 from harness_sync.copies import judge
 from harness_sync.pr import GhCli, SyncError
@@ -19,6 +20,16 @@ from harness_sync.pr import GhCli, SyncError
 # Over the limits pr-checks.sh and main-red-guard.sh keep themselves, so each ends with its own reason.
 GATE_TIMEOUT = 9000
 OWNER, WAITS = 1, 3
+# What a read that did not complete raises.
+UNREAD = (
+    SyncError,
+    sync_pr.Refusal,
+    dispatch_run.Refusal,
+    OSError,
+    ValueError,
+    LookupError,
+    TypeError,
+    subprocess.SubprocessError)
 
 
 class Waits(Exception):
@@ -38,6 +49,16 @@ def _gate(script, *args):
     """(exit, what it said) of one of the helpers `/ship` step 6 reads."""
     code, out, err = sync_pr.run([sync_pr.GIT_BASH, f".claude/scripts/{script}", *args], ROOT, GATE_TIMEOUT)
     return code, _said(out, err)
+
+
+def _open_night(run):
+    """Hold the merge to the night this checkout has open, by the reading `dispatch_board.py start` resumes one by: the
+    owner gave it to a night, and the settings let any session run this."""
+    tasks = ROOT.parent / json.loads((ROOT / ".harness/config.json").read_text(encoding="utf-8"))["task_list"]
+    if dispatch_run.open_run(ROOT, tasks)[0] != run:
+        raise Waits(f"{run} is not the night open here, and only a night lands this")
+    if (dispatch_run.run_dir(ROOT, run) / "STOP").exists():
+        raise Waits(f"the owner stopped the night {run}")
 
 
 def _on_main():
@@ -80,8 +101,9 @@ def _gates(number, oid):
     return code == 5
 
 
-def land():
+def land(run):
     """(exit, line)"""
+    _open_night(run)
     _on_main()
     own = json.loads((ROOT / ".harness/config.json").read_text(encoding="utf-8"))["repo"]
     gh, api = GhCli(ROOT, own), GhCli(ROOT)
@@ -104,6 +126,7 @@ def land():
     if judge(ROOT, own, gh, api) != judged:
         raise Waits(f"#{number} or a target's config moved while its checks ran")
     _green_main(number)
+    _open_night(run)
     refused = ""
     # gh-pr-merge.sh binds a merge to the branch checked out, and this checkout stays on main, so the same call is made
     # here: by rebase, bound to the proved head, and with no `--admin`.
@@ -118,12 +141,16 @@ def land():
     return 0, f"landed: #{number} as {became['mergeCommit']['oid']}"
 
 
-def main():
+def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    if len(argv) != 1:
+        print("usage: copies_land.py <run>", file=sys.stderr)
+        return 2
     try:
-        code, line = land()
+        code, line = land(argv[0])
     except Owners as why:
         code, line = OWNER, f"owner: {why}"
-    except (Waits, SyncError, sync_pr.Refusal, OSError, ValueError, LookupError, TypeError, subprocess.SubprocessError) as why:
+    except (Waits, *UNREAD) as why:
         code, line = WAITS, f"waits: {why}"
     print(" ".join(line.split()))
     return code

@@ -6,20 +6,29 @@
 import contextlib
 import io
 import json
+import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
 import copies_land
+import dispatch_run
 import sync_pr
 from harness_sync.copies import Judged
 from harness_sync.pr import SyncError
 
+NIGHT, EARLIER = "20261230-010000", "20261229-010000"
 OID, REBASED, LANDED = "a" * 40, "b" * 40, "c" * 40
 MERGE = ["pr", "merge", "42", "--rebase", "--match-head-commit", OID]
 
 
 class Lands(unittest.TestCase):
     def setUp(self):
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.root = Path(scratch.name) / "checkout"
+        self.put(".harness/config.json", json.dumps({"repo": "o/harness", "task_list": "tasks.md"}))
+        self.night(NIGHT)
         self.judged = [Judged(42, OID, [])]  # each look takes the next, and the last answers again
         self.git = {"branch": "main\n", "status": "", "log": ""}
         self.checks = [(0, "sync-tool\tsuccess\nrulesets\tsuccess\n", None)]
@@ -29,6 +38,7 @@ class Lands(unittest.TestCase):
         self.refuses = None
         self.writes, self.order = [], []
         for owner, name, value in (
+            (copies_land, "ROOT", self.root),
             (copies_land, "judge", lambda *_: self.next(self.judged)),
             (copies_land, "GhCli", lambda *_: mock.Mock(run=self.write)),
             (sync_pr, "run", self.run_child),
@@ -39,6 +49,14 @@ class Lands(unittest.TestCase):
             patch = mock.patch.object(owner, name, value)
             patch.start()
             self.addCleanup(patch.stop)
+
+    def put(self, rel, text):
+        path = self.root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+
+    def night(self, run, **fields):
+        self.put(f"artifacts/dispatch/{run}/state.json", json.dumps({"run": run, "groups": {}, **fields}))
 
     @staticmethod
     def next(answers):
@@ -60,16 +78,16 @@ class Lands(unittest.TestCase):
             raise SyncError(self.refuses)
         return ""
 
-    def land(self):
+    def land(self, run=NIGHT):
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            code = copies_land.main()
+            code = copies_land.main([run])
         self.assertEqual(1, out.getvalue().count("\n"))
         return code, out.getvalue().strip()
 
-    def held(self, code, text):
+    def held(self, code, text, run=NIGHT):
         """It ended with `code` on a line holding `text`, and merged nothing."""
-        got, line = self.land()
+        got, line = self.land(run)
         self.assertEqual(code, got, line)
         self.assertTrue(line.startswith({1: "owner: ", 3: "waits: "}[code]), line)
         self.assertIn(text, line)
@@ -82,6 +100,38 @@ class Lands(unittest.TestCase):
         self.assertEqual(
             ["pr-checks.sh", "main-red-open.sh", "main-red-guard.sh", "main-red-open.sh", "merge"],
             self.order)
+
+    def test_only_the_night_open_here_lands_it(self):
+        self.night(EARLIER)
+        for run in (EARLIER, "20270101-000000", "../x", ""):
+            with self.subTest(run=run):
+                self.held(3, "is not the night open here", run)
+        self.put(f"artifacts/dispatch/{EARLIER}/report.md", "x")
+        self.put(f"artifacts/dispatch/{NIGHT}/report.md", "x")
+        self.held(3, "is not the night open here")
+        self.assertEqual(([], []), (self.order, self.writes))
+
+    def test_a_dependabot_night_is_not_one(self):
+        self.night(NIGHT, kind="deps")
+        self.held(3, "is not the night open here")
+
+    def test_a_night_that_ends_or_is_stopped_while_the_gates_run_merges_nothing(self):
+        for name, text in (("STOP", "the owner stopped the night"), ("report.md", "is not the night open here")):
+            path = f"artifacts/dispatch/{NIGHT}/{name}"
+            looks = iter([lambda: None, lambda: self.put(path, "x")])
+
+            def look(*_):
+                next(looks)()
+                return Judged(42, OID, [])
+            with self.subTest(name=name), mock.patch.object(copies_land, "judge", look):
+                self.held(3, text)
+            (self.root / path).unlink()
+
+    def test_it_takes_one_run_and_nothing_else(self):
+        for argv in ([], [NIGHT, "42"]):
+            with self.subTest(argv=argv), contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(2, copies_land.main(argv))
+        self.assertEqual([], self.order)
 
     def test_none_open_is_no_failure(self):
         self.judged = [None]

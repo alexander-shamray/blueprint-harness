@@ -938,15 +938,16 @@ class ListTests(SyncCase):
                 self.gh.prs = [self.copies(**over)]
                 self.assertIsNone(json.loads(self.cli("list")[1])["copies"])
 
-    def test_land_copies_does_nothing_without_the_lander_and_takes_no_argument(self):
-        self.assertEqual((0, "no copies are kept here\n", ""), self.cli("land-copies"))
-        self.assertEqual(2, self.cli("land-copies", "7")[0])
+    def test_land_copies_does_nothing_without_the_lander_and_takes_a_run_alone(self):
+        self.assertEqual((0, "no copies are kept here\n", ""), self.cli("land-copies", "20261230-010000"))
+        for argv in ((), ("20261230-010000", "7")):
+            self.assertEqual(2, self.cli("land-copies", *argv)[0])
         self.assertEqual([], self.gh.calls)
 
-    def test_land_copies_exits_as_the_lander_does(self):
+    def test_land_copies_hands_the_lander_the_run_and_exits_as_it_does(self):
         for code in (0, 1, 3):
-            self.with_lander(f"raise SystemExit({code})\n")
-            self.assertEqual(code, self.cli("land-copies")[0])
+            self.with_lander(f"import sys\nraise SystemExit({code} if sys.argv[1:] == ['20261230-010000'] else 9)\n")
+            self.assertEqual(code, self.cli("land-copies", "20261230-010000")[0])
 
     def test_list_accepts_both_footer_shapes_only(self):
         cases = (
