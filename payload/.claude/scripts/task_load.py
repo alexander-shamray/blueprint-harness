@@ -58,10 +58,11 @@ class Mine:
             same = self.branch and work["branch"] == self.branch and work["repo"].lower() == self.repo.lower()
             return "checks" if same else None
         places, holders = (work.get(name, ()) for name in ("places", "holders"))
-        held = self.worktree and any(f"{at}/".startswith(f"{self.worktree}/") for at in places)
-        alone = holders and not any(WORKTREES in f"{at}/" for at in places) and \
-            all(any(tuple(one) in known for one in line) for line in holders)
-        if held or alone:
+        ours = [at for at in places if self.worktree and f"{at}/".startswith(f"{self.worktree}/")]
+        # Two worktrees may raise one Compose project between them.
+        others = any(WORKTREES in f"{at}/" for at in places if at not in ours)
+        alone = holders and all(any(tuple(one) in known for one in line) for line in holders)
+        if not others and (ours or alone):
             # What it runs in another distribution is its programs as any other.
             return "own" if work["kind"] == "distribution" else "containers"
         return None

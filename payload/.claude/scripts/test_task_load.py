@@ -214,6 +214,16 @@ class ShareTests(FigureCase):
         self.pass_by(0)
         self.assertEqual([], self.told()["claims"])
 
+    def test_a_project_raised_from_two_worktrees_is_neithers(self):
+        tree = "c:/shop/.claude/worktrees"
+        self.load = self.loaded(worktree=f"{tree}/a")
+        for places, claims in (([f"{tree}/a", f"{tree}/b"], []), ([f"{tree}/a", "c:/shop/data"], ["project:shop"])):
+            with self.subTest(places):
+                self.reads(work("containers", "project:shop", 6.0, places=places, holders=[]))
+                for _ in range(8):
+                    self.pass_by(0)
+                self.assertEqual(claims, self.told()["claims"])
+
     def test_a_client_never_seen_is_its_by_the_program_that_started_it(self):
         self.reads(work("containers", "container:sql", 6.0, places=[], holders=[[[50, 9], *SUITE]]))
         self.pass_by(0)
