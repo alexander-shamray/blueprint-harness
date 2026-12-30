@@ -2056,12 +2056,12 @@ threads together while Docker took 13, most of it checks of pull requests.
   distribution.
 - `containers`: those raised from its worktree or mounting it, and those only
   its programs hold a connection to, with all the same test process or Compose
-  project started. They stay the task's after those programs ended, until
-  another holds one. One of another task's worktree is not its. One raised from
-  or mounting its worktree, and no other task's, stays its whoever else holds
-  it; where no task's worktree is named, one that two tasks hold at once is
-  neither's. An image build is the task's where its `docker-buildx` is the only
-  one at work.
+  project started. Those known by a connection alone stay the task's after those
+  programs ended, until another holds one. One of another task's worktree is not
+  its. One raised from or mounting its worktree, and no other task's, stays its
+  whoever else holds it; where no task's worktree is named, one that two tasks
+  hold at once is neither's. An image build is the task's where its
+  `docker-buildx` is the only one at work.
 - `checks`: a self-hosted runner of this machine whose job is of the task's
   repository and branch, with the containers and the build of that job. It
   counts on while the executor only waits.
