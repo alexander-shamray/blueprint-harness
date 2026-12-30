@@ -1476,7 +1476,8 @@ is nothing to decide, answers that question itself, which takes the mark off at
 the next night. It writes no task list for it (*Shape*). A row marked with
 a day to come, `OWNER, 2026-12-26; <what>`, is one the owner has agreed a day
 for, so it is not `unasked` until that day, and is from it, whatever question was
-answered before it (#1847). No night starts it before that day or after.
+answered before it (#1847), but for a stranger's issue, which an answer settles
+past its day too (*The survey*). No night starts it before that day or after.
 
 **A hand-back over the runner, the network, a check or a sync is the
 conductor's.** It asks the owner nothing they could decide, so it is not in
