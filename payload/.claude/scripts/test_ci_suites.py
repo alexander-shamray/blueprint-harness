@@ -72,7 +72,7 @@ def discovered(line, directory, whole):
     """(directory, pattern) one line of a script runs from the root, or None. `whole`: this leg is given no slice."""
     if line == SHARDS or line == SLICED and whole:
         return (".claude/scripts", "test_*.py") if directory == "." else None
-    if not re.fullmatch(r"python3? -m unittest(?: discover [\w./*'\" -]+)?", line):
+    if not re.fullmatch(r"python3? -m unittest(?: discover [\w./*'\"\[\]! -]+)?", line):
         return None
     start, pattern, rest = ".", "test*.py", shlex.split(line)[4:]
     while rest:
@@ -166,6 +166,7 @@ jobs:
             python -m unittest discover -s inside
           fi
           python -m unittest discover -s last -p "test_o*.py"
+      - run: python -m unittest discover -s halves -p 'test_*[!ab].py'
       - id: setup
         uses: actions/setup-python@v7
       - if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
@@ -208,6 +209,7 @@ jobs:
             ("plain", "tools/test_a.py"),
             ("plain", ".github/a-gate/test_a.py"),
             ("plain", "last/test_one.py"),
+            ("plain", "halves/test_c.py"),
             ("plain", "after/test_a.py"),
             ("legs (ubuntu-latest)", ".claude/scripts/test_a.py"),
             ("legs (ubuntu-latest)", "own/test_a.py")
@@ -224,6 +226,7 @@ jobs:
             ("plain", "ignored/test_a.py"),
             ("plain", "inside/test_a.py"),
             ("plain", "last/test_two.py"),
+            ("plain", "halves/test_a.py"),
             ("plain", "perhaps/test_a.py"),
             ("plain", "lucky/test_a.py"),
             ("legs (windows-latest)", ".claude/scripts/test_a.py"),
