@@ -1601,8 +1601,8 @@ environment, the second for the target's `ls-remote`, fetch and pushes, and mask
 the header's base64 form.
 
 **A red run is an issue.** A target whose leg failed stays behind the payload,
-or its copy stays stale, and the run is the only other record of
-it. So the `sync-issue` job opens one issue
+its copy stays stale, or, for a private one whose sync is open, its own config
+fails a suite here, and the run is the only other record of it. So the `sync-issue` job opens one issue
 under a title of its own, or comments on the one already open, with the
 workflow's own token and no environment, since it writes only this repository's
 issues. A run where `copies` alone did not pass files under a second title, which
