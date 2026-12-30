@@ -274,8 +274,12 @@ keeping the guide's *Comments* rules be reworded, completed or expanded.
   faster and a grant to rerun is one to hide a red with. The issue is answered
   meanwhile as above, its fix launched without waiting for a try. A green try is
   recorded on the issue it closes, not on the flaky tests tracker. A private
-  target has the tries only where `CI_RUNS_ON` names a runner of its own, and
-  there only when GitHub starts the workflow, so they can come hours late.
+  target has the tries only where `CI_RUNS_ON` names a runner of its own. There
+  each start takes one look and does not wait, so a try comes with a run of
+  `main` that ends once it is due, with the schedule, which GitHub can start
+  hours late, or when the harness's conductor, while one runs, dispatches the
+  workflow because `retry.sh --due` says a try is due.
+  The dispatch takes no input, so it adds no try and chooses no run.
 - **A red `main` closes on its cause, and a cause that recurs is removed.**
   Each `main is red` filing is a record on the open `Red main tracker`
   issue, where the target's main-red job keeps one. Whoever closes it states
