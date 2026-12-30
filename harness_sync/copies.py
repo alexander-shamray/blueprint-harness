@@ -229,7 +229,7 @@ def judge(harness: Path, own: str, gh: GhRunner, api: GhRunner) -> Judged | None
         return None
     main, number, faults = "refs/remotes/origin/main", pr["number"], []
     _git(harness, "fetch", "-q", "origin", f"+refs/heads/main:{main}")
-    tip, _, changed, ours = _branch(harness, number, main)
+    tip, fork, changed, ours = _branch(harness, number, main)
     if not pr["body"].rstrip().rpartition("\n")[2].startswith(FOOTER):
         faults.append("its description does not end as the sync workflow's does")
     named = [entry["repo"] for entry in json.loads(_git(harness, "show", f"{main}:targets.json"))]
@@ -240,6 +240,10 @@ def judge(harness: Path, own: str, gh: GhRunner, api: GhRunner) -> Judged | None
         faults.append("it carries a commit the sync workflow did not write")
     if not changed:
         faults.append("it changes nothing")
+    # A rebase lands every commit with its message, so the comparison below, of the tree they end in, proves one alone.
+    told = f"{_message(dict.fromkeys(changed, ''))}\nPR: #{number}"
+    if _git(harness, "log", "--format=%P%n%B", f"{fork}..{tip}").strip() != f"{fork}\n{told}":
+        faults.append("it is not the one commit the sync workflow writes, in its words")
     for path in sorted(changed & repos.keys()):
         live = _live(api, repos[path])
         try:
