@@ -2093,7 +2093,7 @@ neither sets nor lifts it.
 **`machine` is the whole machine over the same minute**: the threads `busy` in
 it, Docker's threads and memory, and `works`, each runner, group of containers,
 image build and other distribution, Docker's own work, the antivirus and the
-system. A task's
+system. Docker's own programs are Docker's, whoever started them. A task's
 `claims` are the keys of the works it counted. The page takes the tasks from
 `busy` and names the rest by the works nobody claimed, so the tasks and the rest
 add up to the machine's load. What cannot be told apart, as two image builds at
