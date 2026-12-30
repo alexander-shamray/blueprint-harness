@@ -4351,6 +4351,12 @@ class TheQuestions(Workspace):
             self.paused_until(today, text_day=today.isoformat(), text_alone=True, row_asks=asks)
             with self.subTest(asks=asks):
                 self.assertEqual([said], self.unasked())
+        # A running night marked its row since the survey, so it waits for that.
+        for ahead in (0, 9):
+            day = today + timedelta(days=ahead)
+            self.paused_until(day, text_day=day.isoformat(), text_alone=True, row_asks=False)
+            with self.subTest(ahead=ahead), mock.patch.object(cb, "marked_now", lambda *_: {(BACKEND, 8)}):
+                self.assertEqual([f"unasked {BACKEND}#8"], self.unasked())
 
     def test_a_hand_back_over_the_runner_is_unasked_with_why_until_it_is_answered(self):
         self.put(self.parent / BACKEND / ".claude" / "scripts" / "issue_decisions.py", DECISIONS)

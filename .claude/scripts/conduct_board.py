@@ -4456,9 +4456,11 @@ def owner_lines(directory, steps, entries, theirs=()):
             + (f"; its checks run again, try {each['rerun']['try']} of {each['rerun']['of']}: nothing to do until they end"
                if each.get("rerun") else f"; late, {each['minutes']} min with no answer" if each["late"] else "")
             for each in theirs if each["repo"] in scope(directory)}
+    # A row a night has marked waits for what that night says, whatever the survey before it read.
     due = {key: f": its day, {issue['day']}, has come and its text waits for nothing else: lift it"
            for key, issue in by_key(load(directory, "survey.json")).items()
-           if issue["class"] == "paused" and lifts(issue)}
+           if issue["class"] == "paused" and lifts(issue) and not put_to_a_day(issue)
+           and (key.rsplit("#", 1)[0], issue["number"]) not in marked}
     going = {f"{each['repo']}#{each['number']}" for each in theirs if each.get("rerun")}
     return ([f"approved {name}#{number}: stands, {approved[name, number]}" for name, number in sorted(
         approved,
