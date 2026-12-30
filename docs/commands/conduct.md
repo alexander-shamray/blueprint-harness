@@ -966,9 +966,9 @@ one. A night that could start ends the listener from either wait; a survey it
 leaves goes on by itself, and the next listener reads what it found. Four waits
 have no look in them. The read of what changed and a sync's dispatch are a few
 short requests each. A red `main`'s next try costs a dozen reads or so in each
-private target that has one open, and is ended after two minutes there. The rows given to new issues list a repository's issues
-once for each, seconds as a rule and minutes where a repository is large or
-several issues are new.
+private target that has one open, and is ended after two minutes there. The
+rows given to new issues list a repository's issues once for each, seconds as a
+rule and minutes where a repository is large or several issues are new.
 
 **`listener.log` says where a pass stood**, so a seat that stood idle is read
 from it and not inferred. A line, with its time, is written as each begins:
