@@ -1053,6 +1053,24 @@ the repair script closes it or a newer run was green before the first one: that
 close is to be the script's too (#1429), and until then the hourly line alone
 tells of the issue.
 
+**The listener starts a red `main`'s next try** (#1834). In a target with a
+runner of its own `main-red-retry.yml` takes one look and does not wait, since a
+wait would hold the only runner its rerun has. On 2026-12-30 a try there fell
+due and no look came for it, since GitHub had started no schedule for four
+hours, and nothing merged meanwhile. So each pass, where the last survey shows
+an open red `main` in a private target, runs the payload's
+`.github/main-red/retry.sh --due`, which makes the workflow's own look and
+writes nothing, and dispatches the workflow on `main` where a try is due.
+`retries.json` keeps the tries a dispatch was made for, so each has one; the
+schedule is what is left where that run is lost. The try, its bound of three and
+its record on the issue stay the workflow's, so the conductor chooses no rerun.
+It wakes nobody, and `listener.log` has a line for each dispatch and each target
+that failed, such as one no sync has yet given the trigger. A public target is
+left alone, since its workflow waits by itself. `CI_RUNS_ON` itself is not read,
+which a session's token may not do: in a private target without it the
+dispatched job is skipped. The watch in `tools/ci-runner/` was rejected as the
+starter, since the token its switch asks for only reads Actions.
+
 **A hand-back wakes the session from the night's own files** (#1319). On
 2026-12-23 a night handed back a reviewed pull request at 19:31, and another
 marked an issue `OWNER` at 18:28, and both waited until the owner asked at
@@ -2049,6 +2067,7 @@ The session is disposable: all state is under `artifacts/conduct/<run>/`.
 | `news.json`, `listener.json` | What changed in the scope between two reads and whether the session was told; the listener's pid and start time (*News*) |
 | `listener.log` | When each pass of the listener began, what it waited in and what it moved (*Waking*) |
 | `red.json` | Since when each open red `main` is so and how often the session was told (*Waking*) |
+| `retries.json` | The tries of a red `main` the listener last dispatched for, by repository (*Waking*) |
 | `readings.json`, `stands.json` | The machine's readings since the last move of the pairs (*Budget*); what stands, since when and whether it was told (*Waking*) |
 | `slept.json` | Each sleep of the machine a process of the run found, from when to when (*Sleep*) |
 | `day.json` | The number of executors less heavy work's seats, those at work and why most of the idle ones are, over the last day, a record at each change and every ten minutes, for the run viewer's line on how long they stood idle |

@@ -23,6 +23,7 @@ import gh_limit
 from conduct_board import (
     CONDITIONS,
     ISSUE,
+    RED,
     add_question,
     additions,
     due_again,
@@ -125,6 +126,10 @@ SEATS_ENV = "HARNESS_SEATS_FILE"
 SYNC_WORKFLOW = "sync.yml"
 OVERDUE = timedelta(hours=5)
 SYNC_RUNS = 20
+# The managed workflow that tries a red main again, and the script whose `--due` says a try is due: the payload's copy,
+# since the rendered one may be a sync behind.
+RETRY_WORKFLOW = "main-red-retry.yml"
+RETRY_SCRIPT = Path(__file__).resolve().parents[2] / "payload" / ".github" / "main-red" / "retry.sh"
 # How far a run's start by GitHub's clock may lie from when this machine recorded that it asked for it.
 STARTED = timedelta(minutes=5)
 # How long the mark that holds a paused target's syncs stands, and what is left of it when the listener sets it again.
@@ -712,6 +717,51 @@ def _cut_due(directory, harness):
     return f"sync: dispatched {SYNC_WORKFLOW} on main {tip[:7]}: {why}"
 
 
+# A red main's next try
+
+def _tries_due(repo):
+    """The tries `retry.sh` would start in the target now, each as its `--due` line names it."""
+    # GH_REPO by an argument, since `_child` passes the environment on as it is.
+    code, out, err = _child(
+        [
+            git_bash(),
+            "-c",
+            'GH_REPO="$1" exec "$BASH" "$2" --due',
+            "retry",
+            repo.slug,
+            RETRY_SCRIPT.as_posix()],
+        repo.path)
+    due = [line.removeprefix("due: ") for line in out.splitlines() if line.startswith("due: ")]
+    # An issue that did not read holds back no try of another.
+    if code and not due:
+        raise Refusal(f"retry.sh --due in {repo.slug} exited {code}: {one_line(err or out, 200)}")
+    return due
+
+
+def retry_reds(directory):
+    """Start main-red-retry.yml once for each try that is due in a private target, where the workflow does not wait
+    for it, since that would hold the runner, and GitHub may start its schedule hours late. The try, its bound and its
+    record stay the workflow's. A target that fails is logged and looked at again next pass, and ends neither the pass
+    nor the listener: one no sync has given the trigger refuses every start."""
+    read = load(directory, "survey.json")
+    for repo in scope(directory).values():
+        if repo.held or not any(RED.fullmatch(issue["title"]) for issue in read.get(repo.name, {}).get("issues", ())):
+            continue
+        try:
+            # A session's token may not read CI_RUNS_ON. Where a private target has none, the workflow's job is skipped.
+            if _gh(repo, "api", f"repos/{repo.slug}", "--jq", ".private").strip() != "true":
+                continue
+            due = _tries_due(repo)
+            if set(due) <= set(load(directory, "retries.json").get(repo.name, ())):
+                continue
+            _gh(repo, "workflow", "run", RETRY_WORKFLOW, "--repo", repo.slug, "--ref", "main")
+            with state_lock(directory):
+                save(directory, "retries.json", {**load(directory, "retries.json"), repo.name: due})
+            _log(directory, f"retry {repo.name}: dispatched {RETRY_WORKFLOW}: {'; '.join(due)}")
+        except (Refusal, OSError) as error:
+            _log(directory, f"retry {repo.name}: {one_line(error, 200)}")
+
+
 # The listener
 
 def _probe(repo):
@@ -921,10 +971,13 @@ def _listen(directory, held):
                 return woke
         except (Refusal, OSError) as error:
             failed = error
-        # A sync dispatched wakes the session at once, to plan the targets' waits for it; a night that could start
-        # meanwhile is the next `wake`'s, which the session runs then.
         if not limited:
             _log(directory, "sync and rows")
+            # Before the sync, whose dispatch ends this pass. It wakes nobody: a try asks nothing of the session.
+            with contextlib.suppress(Refusal, OSError):
+                retry_reds(directory)
+        # A sync dispatched wakes the session at once, to plan the targets' waits for it; a night that could start
+        # meanwhile is the next `wake`'s, which the session runs then.
         try:
             dispatched = None if limited else sync_due(directory)
         except (Refusal, OSError) as error:
