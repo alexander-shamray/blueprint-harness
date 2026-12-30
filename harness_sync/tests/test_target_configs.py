@@ -1,11 +1,12 @@
-"""The copies of the targets' configs under `targets/` render against the real base, and `sync.yml` holds a
-private target's to the config it has (plan 5 Task 5, plan 6 Task 4)."""
+"""The copies of the targets' configs under `targets/` render against the real base, and `sync.yml` judges a
+private target's own (plan 5 Task 5, plan 6 Task 4)."""
 
 import json
 import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import textwrap
 import unittest
@@ -171,11 +172,26 @@ class CopiesHoldNoOwnWords(unittest.TestCase):
                 self.assertNotIn("own_words", json.loads(path.read_text(encoding="utf-8")))
 
 
-class SyncHoldsAPrivateCopyTests(unittest.TestCase):
-    """No workflow may write the owner's list, so a private target's leg compares it with the config it has checked out.
-    The step is cut from the workflow and run; `test_copies.py` has the public targets'."""
+class SyncJudgesAPrivateConfigTests(unittest.TestCase):
+    """No workflow may write the owner's list, so a private target's leg runs the suites over the config the target has.
+    The step is cut from the workflow and run on an invented suite; `test_copies.py` has the public targets'."""
 
-    STEP = "Hold a private target's copy to its config"
+    STEP = "Judge a private target's own config"
+    HELD = json.dumps([
+        {"repo": "o/a", "config": {}},
+        {"repo": "o/secret-shop", "config": {"runner_steps": ["secret-old"], "own_words": ["ab" * 32]}}])
+    SUITE = """\
+        import json
+        import os
+        import unittest
+        from harness_sync.tests.private_configs import config_paths
+
+        class T(unittest.TestCase):
+            def test_a(self):
+                [entry] = json.loads(os.environ["PRIVATE_TARGETS"])
+                with self.subTest(entry=entry):
+                    self.assertNotIn("secret-bad", entry["config"].get("local", []), entry)
+        """
 
     def step(self) -> str:
         found = [s for s in _jobs(ROOT / ".github/workflows/sync.yml")["sync"].split("\n      - ")
@@ -183,51 +199,84 @@ class SyncHoldsAPrivateCopyTests(unittest.TestCase):
         self.assertEqual(1, len(found), "sync.yml's sync job has no such step")
         return found[0]
 
-    def run_step(self, live: str | None, index: str = "", private: str = "") -> subprocess.CompletedProcess[str]:
+    def run_step(self, live: str | None, index: str = "1", suite: str = SUITE) -> subprocess.CompletedProcess[str]:
         bash = shutil.which("bash")
         self.assertIsNotNone(bash, "bash is what the step runs under")
         script = textwrap.dedent(self.step().split("        run: |\n", 1)[1].split("\n\n", 1)[0])
         with tempfile.TemporaryDirectory() as scratch:
+            tests = Path(scratch) / "harness_sync/tests"
+            tests.mkdir(parents=True)
+            for package in (tests.parent, tests):
+                (package / "__init__.py").touch()
+            (tests / "private_configs.py").write_text("config_paths = None\n", encoding="utf-8")
+            (tests / "test_x.py").write_text(textwrap.dedent(suite), encoding="utf-8")
             if live is not None:
                 path = Path(scratch) / "target/.harness/config.json"
                 path.parent.mkdir(parents=True)
                 path.write_text(live, encoding="utf-8")
-            env = {**os.environ, "LABEL": "private target 2", "INDEX": index, "PRIVATE_TARGETS": private}
             return subprocess.run(
-                [bash, "-e", "-c", script],
+                [bash, "-e", "-c", f'python() {{ "{Path(sys.executable).as_posix()}" "$@"; }}\n{script}'],
                 cwd=scratch,
-                env=env,
+                env={
+                    **os.environ,
+                    "LABEL": "private target 2",
+                    "INDEX": index,
+                    "PRIVATE_TARGETS": self.HELD,
+                    "RUNNER_TEMP": Path(scratch).as_posix()},
                 capture_output=True,
                 text=True,
                 encoding="utf-8",
                 check=False)
 
-    def test_a_private_targets_copy_is_its_entrys_config_and_a_difference_names_neither(self) -> None:
-        held = json.dumps([{"repo": "o/a", "config": {}}, {"repo": "o/secret-shop", "config": {"local": ["a"]}}])
-        live = json.dumps({"local": ["a"], "own_words": ["ab" * 32]})
-        self.assertEqual(0, self.run_step(live, "1", held).returncode)
-        for private, config in ((held, '{"local": ["secret-name.py"]}'), ("", live), (held, "not json")):
-            with self.subTest(private=private, config=config):
-                done = self.run_step(config, "1", private)
-                self.assertEqual(1, done.returncode, done.stderr)
-                self.assertIn("private target 2", done.stdout)
+    def test_a_config_that_moved_is_a_notice_on_a_green_leg(self) -> None:
+        done = self.run_step('{"runner_steps": ["secret-new"]}')
+        self.assertEqual(0, done.returncode, done.stdout + done.stderr)
+        self.assertRegex(done.stdout, r"(?m)^::notice::private target 2 is synced, and its config has moved")
+        self.assertIn("Ran 1 test in", done.stdout)
+        self.assertNotIn("::error::", done.stdout)
+        self.assertNotIn("secret-", done.stdout + done.stderr)
+
+    def test_a_config_the_list_still_holds_says_nothing_of_it(self) -> None:
+        # The list may keep `own_words` and the target drop them, or the other way about.
+        done = self.run_step('{"runner_steps": ["secret-old"]}')
+        self.assertEqual(0, done.returncode, done.stdout + done.stderr)
+        self.assertNotIn("::notice::", done.stdout)
+
+    def test_a_config_a_suite_refuses_is_red_and_names_neither(self) -> None:
+        for live in ('{"local": ["secret-bad"]}', '{"secret-key": '):
+            with self.subTest(live=live):
+                done = self.run_step(live)
+                self.assertEqual(1, done.returncode, done.stdout + done.stderr)
+                self.assertRegex(done.stdout, r"(?m)^::error::private target 2")
                 self.assertNotIn("secret-", done.stdout + done.stderr)
-        self.assertIn("hand-back script", self.run_step("{}", "1", held).stdout)
+        self.assertIn("FAIL: test_a (", self.run_step('{"local": ["secret-bad"]}').stdout)
 
-    def test_the_first_private_target_is_held_too(self) -> None:
+    def test_the_first_private_target_is_judged_too(self) -> None:
         # Its index is 0, which a workflow expression reads as an empty string.
-        held = json.dumps([{"repo": "o/a", "config": {}}])
-        self.assertEqual(0, self.run_step("{}", "0", held).returncode)
-        self.assertEqual(1, self.run_step('{"local": []}', "0", held).returncode)
+        self.assertEqual(0, self.run_step("{}", "0").returncode)
+        self.assertEqual(1, self.run_step('{"local": ["secret-bad"]}', "0").returncode)
 
-    def test_a_public_target_and_one_not_onboarded_have_no_entry_to_hold(self) -> None:
-        self.assertEqual(0, self.run_step('{"local": []}').returncode)
-        self.assertEqual(0, self.run_step(None, "1").returncode)
+    def test_a_public_target_and_one_not_onboarded_run_no_suite(self) -> None:
+        for live, index in (('{"local": ["secret-bad"]}', ""), (None, "1")):
+            with self.subTest(live=live, index=index):
+                done = self.run_step(live, index)
+                self.assertEqual((0, ""), (done.returncode, done.stdout))
 
-    def test_it_runs_after_the_sync_so_a_stale_copy_costs_no_target_its_sync(self) -> None:
+    def test_it_runs_every_suite_that_reads_a_config(self) -> None:
+        self.assertEqual(1, self.run_step("{}", suite="").returncode, "a step that finds no suite is red")
+        taken = re.search(r"grep -l '(.+?)' harness_sync/tests/test_\*\.py", self.step())
+        texts = {path.name: path.read_text(encoding="utf-8") for path in Path(__file__).parent.glob("test_*.py")}
+        readers = {name for name, text in texts.items() if re.search(r"\bconfig_paths\(self\)", text)}
+        self.assertLessEqual({"test_always_loaded.py", Path(__file__).name}, readers)
+        self.assertEqual(readers, {name for name, text in texts.items() if re.search(taken[1], text, re.MULTILINE)})
+
+    def test_it_runs_after_the_sync_so_a_refused_config_costs_no_target_its_sync(self) -> None:
         job = _jobs(ROOT / ".github/workflows/sync.yml")["sync"]
         self.assertLess(job.index("harness_sync open-pr"), job.index(self.STEP))
         self.assertEqual(["PRIVATE_TARGETS"], re.findall(r"secrets\.(\w+)", self.step()))
+        # A step with a condition of its own that heard a failure would run, and could pass, over a sync that failed.
+        self.assertEqual(["steps.token.outputs.present == 'true'"], re.findall(r"(?m)^        if: (.+)$", self.step()))
+        self.assertNotIn("continue-on-error", job)
 
 
 if __name__ == "__main__":

@@ -1679,10 +1679,15 @@ syncs, so what keeps the job from one is its code, not the token.
   once would race for the one pull request.
 
 A private target's copy is the `config` of its entry in the owner's list, which
-no workflow may write. So its leg ends by comparing the two after its sync is
-open, and a difference is red, naming only its place in the list; the issue asks
-for the hand-back script that changes the list (*The private targets*). The list
-may keep `own_words`, and the comparison passes over it.
+no workflow may write, so a change in the target leaves it behind. So its leg
+ends, once its sync is open, by running the suites that read the configs over
+the one the target has. A copy that is behind, `own_words` aside, is a notice on
+a green leg and asks nothing of the owner (#1819). A config a suite refuses is
+red, naming only its place in the list and the failed tests.
+
+- **Rejected: a red leg until the owner stores the list again.** Every ordinary
+  change in the target needed the owner's hand, and until then each run read as
+  a target behind the payload.
 
 A target is **current** when applying the payload writes and deletes no
 managed path: only the manifest's commit would move, so no pull request is
@@ -1714,7 +1719,8 @@ They are one JSON list, kept by the owner in two places and read by
 
 `checks` is the repository's required checks, each by its name alone and bound
 to GitHub Actions (*Changes*); `config` is the whole of its
-`.harness/config.json`, as `targets/` holds a public one's; and `runner` says
+`.harness/config.json` when the entry was last written, as `targets/` holds a
+public one's, and may be behind it; and `runner` says
 whether `tools/ci-runner/` runs one for it.
 
 - **`.private/harness-targets.json` beside the main checkout**, outside every
@@ -1738,6 +1744,12 @@ main checkout:
 jq -c . ../.private/harness-targets.json |
   gh secret set PRIVATE_TARGETS --repo alexander-shamray/blueprint-harness
 ```
+
+A change to a target's own config needs no such edit: its sync leg judges the
+config the target has (*The sync workflow*). `sync-tool-suites` cannot, since a
+branch's run gets no token that reads the target, so it judges the stored one. The
+`config` is written again only where that one, being behind, is what turns those
+suites red though the target's own passes them.
 
 The merge-time guard runs on `main`, where the secret reaches whatever it
 tests, so it refuses a pull request from a fork before any of its code runs. A

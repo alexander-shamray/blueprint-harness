@@ -22,7 +22,8 @@ def held() -> list[private.Target]:
 
 
 def config_paths(case: unittest.TestCase) -> list[Path]:
-    """This repository's own config and the copy of each other target's, which `sync.yml` holds to the original."""
+    """This repository's own config and the copy of each other target's, which `sync.yml` refreshes for a public one;
+    a private one's may be behind, and its sync leg runs these over the config the target has."""
     scratch = tempfile.TemporaryDirectory()
     case.addCleanup(scratch.cleanup)
     written = []
