@@ -1912,6 +1912,42 @@ class WhatANightCanStart(Workspace):
             with mock.patch.object(dr, "_parts_started", lambda root, entries, head=head: {"X1": head}):
                 self.assertEqual(count, self.starts()[0])
 
+    def test_a_closed_red_main_gives_the_night_back_what_it_held_while_the_fix_still_runs(self):
+        self.start(pairs=4)
+        self.planned(step("s1"))
+        self.wake()
+        for number in (70, 71):
+            self.issue(BACKEND, number, title="main is red")
+        self.rows(BACKEND, {"A1": 1, "B1": 2, "C1": 3})
+        red = "main is red, and only its fix launches"
+        woke = {"issues": [70, 71], "held": {"A1": "no slot left", "B1": "no slot left", "C1": "overlaps X1"}}
+        night = self.night(
+            "s1",
+            BACKEND,
+            1,
+            running=("X1",),
+            held_back=dict.fromkeys(("A1", "B1", "C1"), red),
+            woke_red=woke)
+        self.texts(night, i1="Fix `src/a.py`", i2="Fix `src/b.py`", i3="Fix `src/c.py`")
+
+        def closed(number):
+            self.issue(BACKEND, number, title="main is red", is_open=False)
+            self.assertEqual(0, self.main("survey", "--run", self.run_name)[0])
+        self.assertEqual((0, set()), self.starts())
+        closed(70)
+        self.assertEqual((0, set()), self.starts(), "the other red is open still")
+        closed(71)
+        # C1 overlaps the fix, which runs on.
+        self.assertEqual((2, {1, 2}), self.starts())
+        self.assertIn(f"s1 {BACKEND} is raised at the next pool move", self.idle_line())
+        self.assertEqual([f"pool s1 {BACKEND}: 1 to 3", "none: s1 running"], self.wake())
+        # An issue the last survey does not name was filed since it, and a night a sync behind records no red.
+        for each in ({"issues": [99], "held": woke["held"]}, {}):
+            with self.subTest(woke_red=each):
+                held = dict.fromkeys(("A1", "B1", "C1"), red)
+                self.night("s1", BACKEND, 1, running=("X1",), held_back=held, woke_red=each)
+                self.assertEqual((0, set()), self.starts())
+
     def test_a_night_starts_nothing_beside_a_sync_whose_changes_its_record_does_not_name(self):
         self.start(pairs=4)
         self.planned(step("s1"))
