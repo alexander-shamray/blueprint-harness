@@ -1646,7 +1646,7 @@ def still_asked(questions, read):
     came = {(name, issue["number"]): issue["day"] for name, found in read.items() for issue in found["issues"]
             if issue["class"] == "paused" and "" < (issue.get("day") or "") <= today}
     return {key for asked in questions.values() if (key := (asked["repo"], asked["issue"])) not in came
-            or not asked["answered"] or asked["answered"][:10] >= came[key]}
+            or not asked["answered"] or moment(asked["answered"]).date().isoformat() >= came[key]}
 
 
 def read_repo(repo, today):

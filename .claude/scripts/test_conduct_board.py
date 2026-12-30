@@ -4343,6 +4343,26 @@ class TheQuestions(Workspace):
         with mock.patch.object(cb, "date", mock.Mock(wraps=date, today=lambda: later)):
             self.assertEqual([f"unasked {BACKEND}#8"], cb.owner_lines(self.run_dir, cb.plan(self.run_dir), {}))
 
+    def answered_at(self, qid, at):
+        questions = cb.load(self.run_dir, "questions.json")
+        questions[qid]["answered"] = at.astimezone(timezone.utc).isoformat(timespec="milliseconds")
+        cb.save(self.run_dir, "questions.json", questions)
+
+    def test_an_answer_in_the_first_minute_of_the_day_here_is_one_of_that_day(self):
+        # An answer is kept in UTC, whose day is another one for some hours wherever the clock here is not on it.
+        self.put(self.parent / BACKEND / ".claude" / "scripts" / "issue_decisions.py", DECISIONS)
+        self.planned(step("s1"))
+        self.paused_until(date.today())
+        self.ask("Lift it?", "--issue", f"{BACKEND}#8")
+        self.assertEqual(0, self.answer("Q1")[0])
+        here = timezone(timedelta(hours=5))
+        first = datetime.combine(date.today(), datetime.min.time(), here)
+        with mock.patch.object(cb, "moment", lambda text: datetime.fromisoformat(text).astimezone(here)):
+            for minutes, said in ((1, []), (-1, [f"{BACKEND}#8"])):
+                self.answered_at("Q1", first + timedelta(minutes=minutes))
+                with self.subTest(minutes=minutes):
+                    self.assertEqual(said, cb.unasked(self.run_dir))
+
     def test_an_issue_its_day_alone_lifts_is_said_with_why(self):
         self.planned(step("s1"))
         today = date.today()
