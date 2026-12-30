@@ -219,7 +219,8 @@ class DriftGateParity(unittest.TestCase):
             config = json.loads(path.read_text(encoding="utf-8"))
             for rel in [*apply_mod.GATE_FILES, *apply_mod.hook_paths(REAL_BASE)]:
                 with self.subTest(config=path.name, rel=rel):
-                    self.assertFalse(any(apply_mod.glob_match(g, rel) for g in config["local"] + config["exclude"]))
+                    globs = config.get("local", []) + config.get("exclude", [])
+                    self.assertFalse(any(apply_mod.glob_match(g, rel) for g in globs))
 
     def test_the_config_shapes_agree(self) -> None:
         """The gate must not pass a config apply refuses; `settings` is the renderer's, run by both."""
