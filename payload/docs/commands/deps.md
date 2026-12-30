@@ -122,8 +122,8 @@ target that knows a question its checks cannot answer names the
 dependency in its hold instead (*A held dependency is a person's*).
 
 Settled green also stands where a review round would: the night runs none,
-under the one exception to the review rule in
-`docs/harness/working-rules.md`, *Review*, a pull request wholly
+under the exception to the review rule that
+`docs/harness/working-rules.md`, *Review*, makes for a pull request wholly
 Dependabot's. A round reads what a session wrote against what the repository
 says it should do; a pull request wholly Dependabot's holds no line a
 session wrote, only a version moved in the files its ecosystem pins it in,
@@ -135,7 +135,7 @@ opens for a red one lands through `/ship`'s usual review (*One cause, one
 repair*). Settled green does not stand in for a dependency the target
 holds, where the question is one no check asks: there the owner's own
 reading stands where the round would, and the owner lands it by hand
-(*A held dependency is a person's*). Those are the two landings the one
+(*A held dependency is a person's*). Those are the two landings that
 exception names, and it covers both.
 
 A head that shows no check at all waits, since its runs may not have
