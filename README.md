@@ -1605,7 +1605,10 @@ or its copy stays stale, and the run is the only other record of
 it. So the `sync-issue` job opens one issue
 under a title of its own, or comments on the one already open, with the
 workflow's own token and no environment, since it writes only this repository's
-issues. The title does not match `main-red-open.sh`'s rule, so it stops no
+issues. A run where `copies` alone did not pass files under a second title, which
+says that every sync passed; beside a sync that failed or was cancelled it files
+under the first, since that one may have left a target behind. Neither title
+matches `main-red-open.sh`'s rule, so neither stops a
 landing. Every step of `targets` and `sync` has a timeout and each job's add up
 to less than its limit, since a step past its own fails. A hang outside a step,
 in the runner's set-up or post-run work, can still reach the job's limit, and
