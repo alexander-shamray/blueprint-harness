@@ -125,8 +125,8 @@ class WhoseTests(TakeCase):
                 runner("shed", 10, created=1.9e9),
                 listed("sql", 40, ports=[500], created=1.9e9),
                 listed("api", 40, labels=compose("ci", "api", "/var/lib/ci-runner/shed/_work/shed"), created=1.9e9)])
-        self.assertEqual({"runner:shop:fix/a": 5, "runner:shed:fix/b": 5}, {
-            key: work["threads"] for key, work in works.items() if work["kind"] in ("runner", "containers")})
+        threads = {key: work["threads"] for key, work in works.items() if work["kind"] in ("runner", "containers")}
+        self.assertEqual({"runner:shop:fix/a": 5, "runner:shed:fix/b": 5}, threads)
         self.assertEqual(2 * GB, works["runner:shop:fix/a"]["memory"])
         self.reads()
         self.assertEqual(1, self.made.asked.count("shop"), "one found is not looked for again")
@@ -224,8 +224,8 @@ class SumTests(TakeCase):
         self.made.used = 200.0
         now = self.reads()
         self.assertEqual(20, now["busy"])
-        self.assertEqual({"antivirus": 2, "system": 4, "docker": 0, "distribution": 0}, {
-            work["key"]: work["threads"] for work in now["works"]})
+        threads = {work["key"]: work["threads"] for work in now["works"]}
+        self.assertEqual({"antivirus": 2, "system": 4, "docker": 0, "distribution": 0}, threads)
 
     def test_a_container_first_met_counts_only_what_it_used_since(self):
         works = self.passed(vm=2, now=[listed("old", 500, created=1.7e9), listed("new", 20, created=1.9e9)])
