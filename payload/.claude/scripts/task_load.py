@@ -233,7 +233,7 @@ class Load:
         for work in machine["works"] if machine else ():
             part = self.mine.part(work, self.known)
             if part:
-                step["claims"].add(work["key"])
+                step["claims"].add((part, work["key"]))
                 for name in ("threads", "memory"):
                     step[name][part] = step[name].get(part, 0) + work[name]
         self.steps.append(step)
@@ -261,9 +261,12 @@ class Load:
             name = hang_watch._kind(one.name)
             memory[name] = memory.get(name, 0) + one.memory
         largest = sorted(memory, key=lambda name: (programs.get(name, 0.0), memory[name]), reverse=True)[:PROGRAMS]
+        # With the containers not told now, the figure is of the executor alone, whatever the minute's readings held.
+        told = bool(last["machine"] and last["machine"]["engine"])
+        shown = PARTS if told else ("own",)
         threads = {part: sum(step["threads"].get(part, 0.0) * step["span"] for step in self.steps) / span
-                   for part in PARTS}
-        parts = {part: {"threads": round(threads[part], 2), "memory": last["memory"].get(part, 0)} for part in PARTS}
+                   for part in shown}
+        parts = {part: {"threads": round(threads[part], 2), "memory": last["memory"].get(part, 0)} for part in shown}
         return {
             "at": datetime.fromtimestamp(at).astimezone().isoformat(timespec="seconds"),
             "of": self.threads,
@@ -273,9 +276,9 @@ class Load:
             "heavy": self.heavy,
             "programs": [{"name": name, "threads": round(programs.get(name, 0.0), 2), "memory": memory[name]}
                          for name in largest],
-            # None where the containers were not told, and the figure is of the executor alone.
-            "parts": parts if last["machine"] and last["machine"]["engine"] else None,
-            "claims": sorted(set().union(*(step["claims"] for step in self.steps))),
+            "parts": parts if told else None,
+            # What the figure leaves out is nobody's, so the tasks and the rest still add up to the machine.
+            "claims": sorted({key for step in self.steps for part, key in step["claims"] if part in shown}),
             "machine": self._machine()}
 
     def _machine(self):
