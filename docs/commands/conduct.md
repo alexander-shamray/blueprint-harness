@@ -1475,8 +1475,8 @@ owner the words, so the conductor gives them by `question add`, or, where there
 is nothing to decide, answers that question itself, which takes the mark off at
 the next night. It writes no task list for it (*Shape*). A row marked with
 a day to come, `OWNER, 2026-12-26; <what>`, is one the owner has agreed a day
-for, so it is not `unasked` until that day. No night starts it before that day
-or after.
+for, so it is not `unasked` until that day, and is from it, whatever question was
+answered before it (#1847). No night starts it before that day or after.
 
 **A hand-back over the runner, the network, a check or a sync is the
 conductor's.** It asks the owner nothing they could decide, so it is not in
@@ -1514,8 +1514,9 @@ hand-back nobody looks at.
 and `status` print `unasked <repo>#<n>` for each issue the last survey classes
 `owner` or `paused`, but for one paused until a day to come (*The survey*), the
 set the interview asks about, that no question of the run names, answered or
-not, but for a paused one answered before its day, which is said again from that
-day, with `lift it` where the day alone lifts it (*News*), and for a stranger's
+not, but for one answered before its day, the day it is paused until or the one
+its `OWNER` row names, which is said again from that day, with `lift it` where a
+pause's day alone lifts it (*News*), and for a stranger's
 issue, which an answer of any run settles until something new happens on it
 (*The survey*); `wake` prints them before a `none:`, `plan:` or `end` line, and
 none on a stopped run. Without them the rule that such an issue becomes a question
