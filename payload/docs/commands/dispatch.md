@@ -2208,7 +2208,8 @@ hand, while the fix's executor is still at work. On 2026-12-30 four groups of a
 private target's night stood so, held for a red closed 22 minutes before, with
 five of the run's eight seats free (blueprint-harness#1840). So `wake` keeps as
 `woke_red` in `state.json` the red issues it held groups for, a group whose own
-session the red ended included, and what held each group beside the red. While
+session the red ended included, and what held each group beside the red; the
+overlaps of a group whose session it ended are left to the next `wake`. While
 any is kept the `watch` reads the issue list at each step, a pair free or not,
 and exits on `main is green: <g> …` once the list shows every one of them
 closed; a list it could not read, or one that does not name the issue, is a step
