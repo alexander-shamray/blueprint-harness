@@ -166,7 +166,11 @@ def is_sync_body(body):
 
 def sync_rows():
     """Open same-repository pull requests into main from a sync branch with the sync footer, oldest first."""
-    return _rows(_open_pulls(), SYNC_HEAD)
+    return _synced(_open_pulls())
+
+
+def _synced(raw):
+    return [row for row in _rows(raw, SYNC_HEAD) if is_sync_body(row.pop("body"))]
 
 
 def _open_pulls():
@@ -191,6 +195,7 @@ def _open_pulls():
 
 
 def _rows(raw, heads):
+    """The same-repository pull requests into main from a branch `heads` matches, oldest first, each with its body."""
     rows = []
     for pr in raw:
         if not isinstance(pr, dict):
@@ -198,9 +203,8 @@ def _rows(raw, heads):
         number, head, oid, body = (pr.get(k) for k in ("number", "headRefName", "headRefOid", "body"))
         if (isinstance(number, int) and not isinstance(number, bool) and isinstance(head, str)
                 and isinstance(oid, str) and isinstance(body, str) and pr.get("isCrossRepository") is False
-                and pr.get("baseRefName") == "main" and heads.fullmatch(head) and OID.fullmatch(oid)
-                and is_sync_body(body)):
-            rows.append({"number": number, "head": head, "oid": oid})
+                and pr.get("baseRefName") == "main" and heads.fullmatch(head) and OID.fullmatch(oid)):
+            rows.append({"number": number, "head": head, "oid": oid, "body": body})
     return sorted(rows, key=lambda r: r["number"])
 
 
@@ -908,10 +912,12 @@ def main(argv=None):
     try:
         if args.command == "list":
             raw = _open_pulls()
-            rows = _rows(raw, SYNC_HEAD)
+            rows = _synced(raw)
             listed = {"take": rows[-1] if rows else None, "rest": rows[:-1]}
             if copies_lander().is_file():
-                listed["copies"] = next(iter(_rows(raw, COPIES_HEAD)), None)
+                # Whatever its description says: the lander judges that, and a night can then report one it refuses.
+                copies = [{k: row[k] for k in ("number", "head", "oid")} for row in _rows(raw, COPIES_HEAD)]
+                listed["copies"] = copies[0] if copies else None
             print(json.dumps(listed))
         elif args.command == "verify":
             failures, commit = verify(args.number, args.head)

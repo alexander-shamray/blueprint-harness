@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 
 from harness_sync import apply as apply_mod
-from harness_sync import pr
+from harness_sync import copies, pr
 
 SCRIPTS = Path(__file__).resolve().parents[2] / "payload/.claude/scripts"
 RUN_URL = "https://github.com/alexander-shamray/blueprint-harness/actions/runs/123"
@@ -43,6 +43,10 @@ class SyncPrConstants(unittest.TestCase):
             self.assertTrue(self.script.is_sync_body(body), run_url)
             self.assertFalse(self.script.is_sync_body(body.replace(pr.FOOTER, "Opened by someone else")), run_url)
             self.assertFalse(self.script.is_sync_body(body + "trailing line\n"), run_url)
+
+    def test_the_payload_lists_the_branch_copies_py_opens(self):
+        self.assertEqual(copies.BRANCH, self.script.COPIES_HEAD.pattern)
+        self.assertTrue((SCRIPTS.parents[2] / ".claude/scripts" / self.script.COPIES_LANDER).is_file())
 
     def test_the_worktree_helper_takes_the_sync_head_and_no_other(self):
         # The helper is bash, so its pattern is read out of its text and held to pr.py's, not re-spelled.
