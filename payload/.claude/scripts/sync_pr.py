@@ -865,12 +865,12 @@ def copies_lander():
     return ROOT / ".claude" / "scripts" / COPIES_LANDER
 
 
-def land_copies():
+def land_copies(night):
     """The exit of the harness's own lander, which proves the pull request `list` names under `copies` and merges it."""
     if not copies_lander().is_file():
         print("no copies are kept here")
         return 0
-    return subprocess.run([sys.executable, str(copies_lander())], cwd=ROOT, check=False).returncode
+    return subprocess.run([sys.executable, str(copies_lander()), night], cwd=ROOT, check=False).returncode
 
 
 def _number(text):
@@ -897,7 +897,7 @@ def _parser():
     review.add_argument("out")
     review.add_argument("--head", type=_oid)
     sub.add_parser("local-suites")
-    sub.add_parser("land-copies")
+    sub.add_parser("land-copies").add_argument("run")
     suites = sub.add_parser("run-local-suites")
     suites.add_argument("number", type=_number)
     suites.add_argument("--head", type=_oid, required=True)
@@ -942,7 +942,7 @@ def main(argv=None):
         elif args.command == "run-local-suites":
             return run_local_suites(args.number, args.head)
         elif args.command == "land-copies":
-            return land_copies()
+            return land_copies(args.run)
         elif args.command == "required-checks":
             missing, report = required_checks(args.number, args.head)
             print(report)

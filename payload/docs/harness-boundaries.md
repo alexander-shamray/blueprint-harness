@@ -2620,8 +2620,9 @@ proved: the manifest's hashes. Residual: blob ids are compared exactly where
 apply and the gate fold CRLF, so a target whose stored blob holds CRLF is
 refused every sync; that fails closed.
 
-**`land-copies` merges with nobody asked.** It takes no argument, so no caller
-names a pull request, a head or a method. In a target it prints one line and
+**`land-copies` merges with nobody asked, for an open night alone.** It takes
+the night's name and no other argument, so no caller names a pull request, a
+head or a method. In a target it prints one line and
 ends: the lander is the harness's own `copies_land.py`, beside its other scripts,
 which no sync carries. There it merges the pull request that refreshes the copies of the
 targets' configs, on the proof `docs/commands/dispatch.md`, *The copies of the
@@ -2631,7 +2632,12 @@ and with no `--admin`; GitHub's own rebase of that branch, once, where the
 merge-time guard asks for it, after which all is proved again; the start of that
 guard's workflow, by `main-red-guard.sh`; and what `pr-checks.sh --rerun`
 writes, above. The grant is the settings' own, so any
-session may run it, a night's executor included. Residual: whoever can merge a
+session may run it, and it refuses one that does not name the night open in this
+checkout, or names one the owner stopped. Residual: that name lies in
+`artifacts/dispatch/`, so a session that reads it there, or writes a run's state
+of its own, passes that check, which stops a stray call and not a determined
+one, and a night that died unreported reads as open until it is resumed; what
+is merged is held by the proof all the same. Residual: whoever can merge a
 change to a public target's config has it copied here unread, which the suites
 and `load_config` judge, as they did a copy a person merged.
 

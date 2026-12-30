@@ -1655,7 +1655,8 @@ pull request that is red. One open for over a day is a warning on a green run:
 no target is behind for it.
 
 **A night here merges it, with no reviewer and no question to the owner**, who
-chose that on 2026-12-30 (#1805). `sync_pr.py land-copies` runs
+chose that on 2026-12-30 (#1805). `sync_pr.py land-copies <run>`, which refuses a
+name that is not the open night's, runs
 `.claude/scripts/copies_land.py`, which lands it only as the workflow's own work,
 changing copies alone, each what its target's `main` gives at that moment, on
 green (`payload/docs/commands/dispatch.md`, *The copies of the targets' configs*).
