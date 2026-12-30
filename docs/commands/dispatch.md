@@ -618,8 +618,8 @@ the owner and the row goes back ready (blueprint-harness#1429).
 `board` hold it as `not ready: waits on the red main, #<n>, until it closes`,
 and the first `wake` past the last close launches it on its own branch, by which
 time a later red is that `wake`'s own read to hold it on (*A red main*). A
-night's `watch` ends on the close while a pair is free (*When the night ends*),
-and a night that ended first leaves it to the next. Held so, it claims nothing,
+night's `watch` ends on the close, a pair free or not (*A red main*), and a
+night that ended first leaves it to the next. Held so, it claims nothing,
 unless it is ready to merge, and then never against the fix of the red (*Ready
 to merge*).
 
@@ -1472,8 +1472,9 @@ launch of fewer groups than `free slots`, starts one `watch`, a script that
 reads the task list every minute and exits only on an unplaced row it did not
 start beside, a conductor's raised `pairs` (*The conducted token*), a row made
 ready by an issue's close, an answer or an approval while a pair is free, a
-claim narrowed then (*When a session goes on to another part*), an executor
-that ended unseen (below), the stop file,
+claim narrowed then (*When a session goes on to another part*), the close of
+every red `main` its last wake held groups for, a pair free or not (*A red
+main*), an executor that ended unseen (below), the stop file,
 ten minutes passed since a refused wake (below), no executor left running where
 none was refused, or its limit of 110 minutes, under the two hours a background
 task gets unless something raises the maximum. It reads nothing into the
@@ -1500,7 +1501,9 @@ repository's issue that could not be read counts as open. The watch exits on
 `ready: #<n> …`, the rows an open issue held at an earlier step that nothing
 holds now; a row already free at its first read is no news, since the wake
 that started it held that row for a reason of its own. A group that waits on a
-red `main` is such a row, held by that issue. A lift exits it too,
+red `main` is such a row, held by that issue. The close of a red `main` the last
+wake held any group for exits it with no pair free too, on `main is green: <g>
+…` (*A red main*). A lift exits it too,
 a pair free or not: a row moved from *Paused* or *Tracking* to *Remaining*
 after the watch began, by a conductor's `tasks sync` or anyone's, prints on
 `to place:` where the move left it unplaced and on `ready: #<n> …` where it
@@ -2199,6 +2202,21 @@ With nothing left to wake the session the night is over (*When the night
 ends*), and the report names each issue under *Needs a human*, because a backlog
 left unstarted would otherwise read as nothing being ready.
 
+**Its close wakes the night.** A conductor lowers such a night to the one seat
+the fix takes, so no pair is free when the red closes, by a green run or by
+hand, while the fix's executor is still at work. On 2026-12-30 four groups of a
+private target's night stood so, held for a red closed 22 minutes before, with
+five of the run's eight seats free (blueprint-harness#1840). So `wake` keeps as
+`woke_red` in `state.json` the red issues it held groups for, a group whose own
+session the red ended included, and what held each group beside the red; the
+overlaps of a group whose session it ended are left to the next `wake`. While
+any is kept the `watch` reads the issue list at each step, a pair free or not,
+and exits on `main is green: <g> …` once the list shows every one of them
+closed; a list it could not read, or one that does not name the issue, is a step
+unread. The groups are the ones held, not a promise that each starts: the next
+`wake` judges them again, and one that overlaps the fix still waits for it. A
+conductor counts what the night can start by the same record.
+
 **The fix is the one launch.** The owner's decision of 2026-12-01 (#741): a
 red `main` held a night to its end and waited for an attended session, with
 finished work behind it; blueprint-admin#909 stopped the night of 2026-11-29 at
@@ -2241,8 +2259,9 @@ closes on its green run. The dispatcher does none of it: it holds no grant for
 grant (*Grants*), while a revert is a landing only the fix's executor makes.
 `main-red-retry.yml` makes the rerun instead, within the bound that document
 gives, and closes the issue on a green try, or on a newer green push run where
-the runner alone made the red, and the next `wake` launches what was held. It
-does not wake a night: one that ended first leaves the held groups to the next.
+the runner alone made the red, and the next `wake` launches what was held. That
+close ends the `watch` of a night still open (*Its close wakes the night*,
+above); one that ended first leaves the held groups to the next.
 
 It was written for blueprint-backend#2810: on 2026-12-15 Maven Central did not
 answer, the one rerun came minutes later inside the same outage, and `main`
