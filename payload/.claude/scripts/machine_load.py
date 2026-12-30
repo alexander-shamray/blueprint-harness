@@ -289,6 +289,21 @@ def _roots(table, name):
             and not DOCKER.match(by(one))]
 
 
+def _lines(table, pids):
+    """Each of these programs with those that started it, nearest first, every one as its pid and when it started: a
+    client that lived between two readings of a task is known by the program of the task that started it."""
+    found = []
+    for pid in sorted(pids):
+        line, one = [], table.get(pid)
+        while one and [pid, one.started] not in line:
+            line.append([pid, one.started])
+            pid, parent = one.parent, table.get(one.parent)
+            # A pid handed out again is no parent of what started before it.
+            one = parent if parent and parent.started <= one.started else None
+        found.append(line)
+    return found
+
+
 class Source:
     """What a reading is made of, each as this machine gives it."""
     table, busy, clients, inner = map(staticmethod, (windows_table, windows_busy, windows_clients, inner))
@@ -345,7 +360,9 @@ def take(kept, at, source=None):
                   for kind, those in apart.items()},
         "containers": None if containers is None else {one.id: one.cpu for one in containers},
         "inside": inside}
-    was, next_one = kept.get("was"), {"at": at, "was": now, "now": None, "runners": {}, "tries": {}}
+    # Whose each container is stands over a sleep, and over a reading the engine did not answer.
+    lasting = {name: dict(kept.get(name) or {}) for name in ("runners", "tries", "holders")}
+    was, next_one = kept.get("was"), {"at": at, "was": now, "now": None, **lasting}
     if not was or not 0 < at - was["at"] <= GAP:
         return next_one
     span = at - was["at"]
@@ -357,12 +374,12 @@ def take(kept, at, source=None):
     works = []
     left, held = threads["machine"], 0
     if containers is not None:
-        seen = {"runners": dict(kept.get("runners") or {}), "tries": dict(kept.get("tries") or {}), "remotes": {}}
+        seen = {"remotes": {}, **lasting}
         works, left = _works(was, now, containers, table, threads["machine"], seen, source)
         held = sum(work["memory"] for work in works)
         live = {one.group for one in containers}
-        for name in ("runners", "tries"):
-            next_one[name] = {key: value for key, value in seen[name].items() if key in live}
+        for name in lasting:
+            next_one[name] = {key: value for key, value in lasting[name].items() if key in live}
     whole = memory["machine"] + memory["docker"]
     works += [
         _work("docker", "docker", left + threads["docker"], max(0, whole - held)),
@@ -423,6 +440,9 @@ def _works(was, now, containers, table, whole, seen, source):
             found[runner]["threads"] += threads
             found[runner]["memory"] += memory
         else:
+            # Its last holders stand once they ended: a test process ends before its containers do.
+            if pids:
+                seen["holders"][key] = _lines(table, pids)
             works.append(_work(
                 "containers",
                 key,
@@ -430,7 +450,7 @@ def _works(was, now, containers, table, whole, seen, source):
                 memory,
                 key.partition(":")[2] if key.startswith("project:") else group[0].name,
                 places=sorted({at for one in group for at in one.places if at[1:2] == ":"}),
-                pids=sorted(pids)))
+                holders=seen["holders"].get(key, [])))
     if used.get("builds", 0.0) >= LITTLE:
         asked = _roots(table, "docker-buildx.exe")
         inside = [name for name, one in busy.items()
@@ -440,7 +460,7 @@ def _works(was, now, containers, table, whole, seen, source):
         else:
             # With several at once nothing says which took how much.
             alone = len(asked) == 1 and not inside
-            works.append(_work("builds", "builds", given["builds"], pids=asked if alone else []))
+            works.append(_work("builds", "builds", given["builds"], holders=_lines(table, asked) if alone else []))
     elif "builds" in given:
         left += given["builds"]
     if "distribution" in given:
@@ -449,7 +469,7 @@ def _works(was, now, containers, table, whole, seen, source):
             "distribution",
             "distribution",
             given["distribution"],
-            pids=asked if len(asked) == 1 else []))
+            holders=_lines(table, asked) if len(asked) == 1 else []))
     return [*found.values(), *works], left
 
 

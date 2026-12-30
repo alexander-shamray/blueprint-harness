@@ -20,6 +20,8 @@ from dispatch_board import _write, git
 from machine_load import GAP, READ_EVERY, Taken, since, windows_table
 
 SUFFIX = ".load.json"
+# Where the harness forks the worktrees of its tasks.
+WORKTREES = "/.claude/worktrees/"
 # The seconds a figure is of.
 SPAN = 60.0
 # A task is heavy once every reading of a SPAN is past either, and no more once none of a SPAN is.
@@ -48,15 +50,18 @@ class Mine:
         found = re.search(r"[/:]([^/:]+/[^/]+?)(?:\.git)?/?$", git(worktree, "remote", "get-url", "origin").strip())
         return cls(machine_load.place(str(Path(worktree).resolve())), branch or "", found[1] if found else "")
 
-    def part(self, work, own, known):
-        """The part of this task a work of the machine is, None where it is not this task's. `own` are the pids of its
-        executor's programs, and `known` the keys once found to be its."""
+    def part(self, work, known):
+        """The part of this task a work of the machine is, None where it is not this task's. `known` is every program
+        its executor was ever seen with, by pid and start. No work is two tasks': its directory names one, and where
+        that names none, all who hold it must be this one's."""
         if work["kind"] == "runner":
             same = self.branch and work["branch"] == self.branch and work["repo"].lower() == self.repo.lower()
             return "checks" if same else None
-        held = self.worktree and any(f"{at}/".startswith(f"{self.worktree}/") for at in work.get("places", ()))
-        # A test process ends before its containers do, so those once its own stay so.
-        if held or not own.isdisjoint(work.get("pids", ())) or work["kind"] == "containers" and work["key"] in known:
+        places, holders = (work.get(name, ()) for name in ("places", "holders"))
+        held = self.worktree and any(f"{at}/".startswith(f"{self.worktree}/") for at in places)
+        alone = holders and not any(WORKTREES in f"{at}/" for at in places) and \
+            all(any(tuple(one) in known for one in line) for line in holders)
+        if held or alone:
             # What it runs in another distribution is its programs as any other.
             return "own" if work["kind"] == "distribution" else "containers"
         return None
@@ -218,13 +223,13 @@ class Load:
             "programs": _by_name(now.own, since(before.own, now.own)),
             "claims": set(),
             "machine": machine}
+        self.known |= {(pid, one.started) for pid, one in now.own.items()}
         for work in machine["works"] if machine else ():
-            part = self.mine.part(work, now.own.keys(), self.known)
+            part = self.mine.part(work, self.known)
             if part:
                 step["claims"].add(work["key"])
                 for name in ("threads", "memory"):
                     step[name][part] = step[name].get(part, 0) + work[name]
-        self.known |= step["claims"]
         self.steps.append(step)
         while sum(step["span"] for step in self.steps[1:]) >= SPAN - 1:
             self.steps.pop(0)

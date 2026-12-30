@@ -137,6 +137,36 @@ class WhoseTests(TakeCase):
             self.reads()
         self.assertEqual(ml.TRIES, len(self.made.asked))
 
+    def test_the_last_who_held_a_container_stand_until_another_does(self):
+        self.made.processes.update({11: ("testhost.exe", 0.0), 12: ("testhost.exe", 0.0)})
+        self.made.listed, holders = [listed("sql", 0, ports=[500])], []
+        for held in ({}, {500: {11}}, {}, {500: {12}}, {500: {11, 12}}):
+            self.made.held = held
+            self.reads()
+            works = {work["key"]: work for work in self.reads()["works"]}
+            holders.append(works["container:sql"]["holders"])
+        self.assertEqual([[], [[[11, 1]]], [[[11, 1]]], [[[12, 1]]], [[[11, 1]], [[12, 1]]]], holders)
+
+    def test_who_held_a_container_is_known_over_a_sleep_and_a_reading_docker_did_not_answer(self):
+        self.made.processes[11], self.made.held = ("testhost.exe", 0.0), {500: {11}}
+        self.made.listed = [listed("sql", 0, ports=[500])]
+        for _ in range(2):
+            self.reads()
+        self.made.held = {}
+        self.reads(ml.GAP + 1)
+        with mock.patch.object(self.made, "containers", side_effect=OSError("no pipe")):
+            self.reads()
+        works = {work["key"]: work for work in self.reads()["works"]}
+        self.assertEqual([[[11, 1]]], works["container:sql"]["holders"])
+
+    def test_a_program_is_told_with_those_that_started_it(self):
+        table = {
+            4: ml.Taken("claude.exe", 10, 0, parent=3),
+            5: ml.Taken("bash.exe", 20, 0, parent=4),
+            6: ml.Taken("sqlcmd.exe", 30, 0, parent=5),
+            3: ml.Taken("handed out again.exe", 25, 0)}
+        self.assertEqual([[[6, 30], [5, 20], [4, 10]]], ml._lines(table, {6}))
+
     def test_two_test_processes_containers_of_one_image_are_two_groups_by_who_holds_each(self):
         for pid, name in ((11, "testhost.exe"), (12, "testhost.exe"), (13, "com.docker.backend.exe")):
             self.made.processes[pid] = (name, 0.0)
@@ -151,8 +181,8 @@ class WhoseTests(TakeCase):
                 listed("sql-b", 3 * cpu, labels={"org.testcontainers.session-id": two}, ports=[601])]
         works = self.passed(*started(0), vm=8, now=started(20))
         self.assertEqual(
-            {f"session:{one}": (2, [11]), f"session:{two}": (6, [12])},
-            {key: (work["threads"], work["pids"]) for key, work in works.items() if work["kind"] == "containers"})
+            {f"session:{one}": (2, [[[11, 1]]]), f"session:{two}": (6, [[[12, 1]]])},
+            {key: (work["threads"], work["holders"]) for key, work in works.items() if work["kind"] == "containers"})
 
     def test_a_container_is_placed_by_its_mount_and_its_projects_directory(self):
         mounted = listed("tool", 0, mounts=[f"{TREE}A/src", "/var/run/docker.sock"])
@@ -170,9 +200,9 @@ class WhoseTests(TakeCase):
         self.made.processes.update({20: ("docker-buildx.exe", 0.0), 21: ("docker-buildx.exe", 0.0)})
         self.made.parents = {21: 20}
         works = self.passed(vm=4, builds=4, now=[])
-        self.assertEqual((4, [20]), (works["builds"]["threads"], works["builds"]["pids"]))
+        self.assertEqual((4, [[[20, 1]]]), (works["builds"]["threads"], works["builds"]["holders"]))
         self.made.parents = {}
-        self.assertEqual([], self.passed(vm=4, builds=4, now=[])["builds"]["pids"], "two at once")
+        self.assertEqual([], self.passed(vm=4, builds=4, now=[])["builds"]["holders"], "two at once")
         del self.made.processes[20], self.made.processes[21]
         self.made.inside = {"shop": ["/usr/libexec/docker/cli-plugins/docker-buildx bake"]}
         works = self.passed(runner("shop", 0), vm=4, builds=4, now=[runner("shop", 0)])
@@ -183,7 +213,7 @@ class WhoseTests(TakeCase):
             self.made.processes[pid] = (name, 0.0)
         self.made.parents = {31: 30, 32: 31, 33: 1}
         works = self.passed(vm=3, other=3, now=[])
-        self.assertEqual((3, [33]), (works["distribution"]["threads"], works["distribution"]["pids"]))
+        self.assertEqual((3, [[[33, 1], [1, 1]]]), (works["distribution"]["threads"], works["distribution"]["holders"]))
 
 
 class SumTests(TakeCase):

@@ -2054,10 +2054,12 @@ threads together while Docker took 13, most of it checks of pull requests.
 
 - `own`: the executor's processes, and what it runs in another WSL
   distribution.
-- `containers`: those raised from its worktree or mounting it, and those one of
-  its programs holds a connection to, with all the same test process or Compose
-  project started. One once found stays the task's after that program ended. An
-  image build is the task's where its `docker-buildx` is the only one at work.
+- `containers`: those raised from its worktree or mounting it, and those only
+  its programs hold a connection to, with all the same test process or Compose
+  project started. They stay the task's after those programs ended, until
+  another holds one. One of another task's worktree, or that two tasks hold at
+  once, is not its. An image build is the task's where its `docker-buildx` is
+  the only one at work.
 - `checks`: a self-hosted runner of this machine whose job is of the task's
   repository and branch, with the containers and the build of that job. It
   counts on while the executor only waits.
@@ -2091,10 +2093,12 @@ neither sets nor lifts it.
 **`machine` is the whole machine over the same minute**: the threads `busy` in
 it, Docker's threads and memory, and `works`, each runner, group of containers,
 image build and other distribution, Docker's own work, the antivirus and the
-system. A task's `claims` are the keys of the works it counted. The page takes
-the tasks from `busy` and names the rest by the works nobody claimed, so the
-tasks and the rest add up to the machine's load. What cannot be told apart, as
-two image builds at once, stays in the rest and is never spread over the tasks.
+system. A task's
+`claims` are the keys of the works it counted. The page takes the tasks from
+`busy` and names the rest by the works nobody claimed, so the tasks and the rest
+add up to the machine's load. What cannot be told apart, as two image builds at
+once or a container two tasks hold, stays in the rest and is never spread over
+the tasks.
 
 **The virtual machine's own work goes to the containers by what each used**, up
 to doubling a container's figure, and only where all that runs in it was read;
