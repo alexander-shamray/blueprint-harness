@@ -91,8 +91,8 @@ moment the owner stores it (*What a private target changes*).
   with a config there, and `test_target_configs.py` holds every config there to
   its rules, and refuses a target with none. From then on a `Sync` run
   opens a pull request here when a public target's copy differs from its own,
-  and a private target's leg is red while the two differ, `own_words` aside
-  (`README.md`, *The sync workflow*).
+  and a private target's leg runs the suites over the config the target has, so
+  the owner's list may fall behind it (`README.md`, *The sync workflow*).
 
 ## What the target holds first
 
@@ -115,8 +115,7 @@ All of it is the target's own: no sync writes or deletes any of these.
   name, each made by `py -3.14 .claude/scripts/private_names.py hash
   <word>`; whoever guesses a word confirms it by hashing the guess, so no
   tracked file here holds the list. The target's copy is the `config` of its
-  entry in the owner's list, which may keep it, and a `Sync` leg compares the
-  rest.
+  entry in the owner's list, which may keep it.
   `task_list` is
   `.todo/<name>.md`. `local` names every file the target keeps for itself
   inside a managed directory, and `exclude` a managed path it does not take,
