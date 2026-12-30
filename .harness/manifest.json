@@ -1,5 +1,5 @@
 {
-  "harness_commit": "07ba999787f21ed4095915956f51e11706cc17bb",
+  "harness_commit": "d7de895cc3fecd4c38076c962eb22b0cfc607157",
   "files": {
     ".claude/agents/branch-reviewer.md": "34e95769be8ef8585f15763518ef057fb76904eb7bb812ff603f6fd9d99d7ed5",
     ".claude/agents/bug-auditor.md": "6219201313c10252798ff249570298f4de6ad6a66690f3dc40510fd76859b4d7",
@@ -295,7 +295,7 @@
     "docs/commands/branch.md": "b51f121f82d90dcaaec9fff23582b680cdd092b6f14e55cda125505d94b6a941",
     "docs/commands/bug-sweep.md": "6ff4728689efa79251956d6ea1d784fdd2ccf1ac8a10a61460a9dd3ddb24de7d",
     "docs/commands/deps.md": "35f5d299d0281e768a09dce10977988a6ed17352db8f75935fc1e199c4d6b2cb",
-    "docs/commands/dispatch.md": "3bc35cfdb0c48560852eac768d6f2d86f8ee5ad439e8255901d521dd63e2bd33",
+    "docs/commands/dispatch.md": "0279d1d779ca0c7960c27e4cbf79b994f4d40a19ec4fbea981ed71787e22b78b",
     "docs/commands/security-sweep.md": "b7efd72ad054bb036cc0ac8cfa141fe3cf287d3606daedbddd6011bd822594ed",
     "docs/commands/ship.md": "8df946ccd058062f173938c43ae5075aecf9b7e03fc2b4f5b2ebf2a39e6ddcbb",
     "docs/commands/team.md": "e310c5d54660856957995bf36e5600647680c1311df2fc6b70838278a6aed03f",
