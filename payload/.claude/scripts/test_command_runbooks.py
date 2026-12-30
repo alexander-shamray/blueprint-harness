@@ -20,7 +20,7 @@ CEILINGS = {
     "security-sweep.md": 15000,
     "branch.md": 9300,
     "team.md": 6300,
-    "dispatch.md": 27400,
+    "dispatch.md": 27800,
     "deps.md": 2900,
 }
 

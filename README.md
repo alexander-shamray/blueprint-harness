@@ -1651,8 +1651,17 @@ written over nor deleted. The suites judge it as they judge a copy made by hand 
 While that pull request is open the job is green and names it in the run's
 summary. Red is left for what a person has to see: a config that cannot be read
 or copied, one that names a private target, which is published nowhere, and a
-pull request that is red or over a day old. Nothing merges it by itself: a
-session lands it as any other, and the issue a red run files sends one there.
+pull request that is red. One open for over a day is a warning on a green run:
+no target is behind for it.
+
+**A night here merges it, with no reviewer and no question to the owner**, who
+chose that on 2026-12-30 (#1805). `sync_pr.py land-copies` runs
+`.claude/scripts/copies_land.py`, which lands it only as the workflow's own work,
+changing copies alone, each what its target's `main` gives at that moment, on
+green (`payload/docs/commands/dispatch.md`, *The copies of the targets' configs*).
+One that fails a test stays the owner's, and the night's report says which.
+`/conduct` plans a night for it where none is ahead. The workflow itself merges
+nothing.
 
 The job commits `targets/<name>.config.json` paths alone. It uses
 `HARNESS_SYNC_TOKEN`, which already opens this repository's own sync, because a

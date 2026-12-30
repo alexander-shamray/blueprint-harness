@@ -226,6 +226,12 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
    `dispatch_board.py run <run> sync-<n>`, the same on a relaunch. (why:
    docs/commands/dispatch.md, *Sync pull requests*, *Beside a sync*)
 
+   **Where `list` prints a `copies` row** whose `oid` this run has not tried,
+   start one background task, `sync_pr.py land-copies`, which takes no slot.
+   Exit 0: `git pull --ff-only`; 3: once more at a later exit; 1, or a second 3:
+   its line goes under *Needs a human*. Never merge that one another way.
+   (why: docs/commands/dispatch.md, *The copies of the targets' configs*)
+
    Then run
    `py -3.14 .claude/scripts/dispatch_board.py wake <run> --tasks <list>`. It
    prints `stop file`, `running`, a `transcript <group>` line per running

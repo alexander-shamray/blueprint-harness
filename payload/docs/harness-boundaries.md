@@ -2579,9 +2579,10 @@ test's, which is why a failed test is never rerun.
 **A reader of pull requests is granted by its whole command line.** `Bash(py
 -3.14 .claude/scripts/sync_pr.py:*)` admits `list`, `verify <n>`, `review-diff
 <n> <out>`, `local-suites`, `run-local-suites <n> --head <oid>`, the one that
-runs a suite, as the paragraph on `unittest discover` below says, and
-`required-checks <n> --head <oid>`, and nothing in it writes to GitHub: its
-`gh` calls are `pr list` with a fixed field set, `gh api` reads of the harness
+runs a suite, as the paragraph on `unittest discover` below says,
+`required-checks <n> --head <oid>`, and `land-copies`, the one that writes to
+GitHub, as the paragraph after this one says. The others' `gh` calls are `pr
+list` with a fixed field set, `gh api` reads of the harness
 repository's `git/trees` and `compare`, of this repository's rules for `main`
 and of the workflow runs and jobs at the proved head, and `pr-checks.sh` on the
 pull request's head, which reads its Actions jobs, commit statuses and other
@@ -2618,6 +2619,20 @@ with those lines. Its one write is a `.diff` under `artifacts/review/`. Not
 proved: the manifest's hashes. Residual: blob ids are compared exactly where
 apply and the gate fold CRLF, so a target whose stored blob holds CRLF is
 refused every sync; that fails closed.
+
+**`land-copies` merges with nobody asked.** It takes no argument, so no caller
+names a pull request, a head or a method. In a target it prints one line and
+ends: the lander is the harness's own `copies_land.py`, beside its other scripts,
+which no sync carries. There it merges the pull request that refreshes the copies of the
+targets' configs, on the proof `docs/commands/dispatch.md`, *The copies of the
+targets' configs*, lists, which the owner chose on 2026-12-30 in place of a
+review. It writes three things: that merge, by rebase, bound to the proved head
+and with no `--admin`; GitHub's own rebase of that branch, once, where the
+merge-time guard asks for it, after which all is proved again; and what
+`pr-checks.sh --rerun` writes, above. The grant is the settings' own, so any
+session may run it, a night's executor included. Residual: whoever can merge a
+change to a public target's config has it copied here unread, which the suites
+and `load_config` judge, as they did a copy a person merged.
 
 **The check of a review round's brief writes only the bar.** `Bash(py -3.14
 .claude/scripts/review_brief.py:*)`, `/ship`'s, takes the paths a round's brief
