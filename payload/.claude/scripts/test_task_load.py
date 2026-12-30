@@ -279,6 +279,27 @@ class ShareTests(FigureCase):
         self.pass_by(6)
         self.assertEqual((6, None, 20), (self.told()["threads"], self.told()["parts"], self.told()["machine"]["busy"]))
 
+    def test_an_engine_that_falls_silent_leaves_the_executors_figure_alone(self):
+        works = (
+            work("containers", "project:a", 6.0, GB, places=["c:/shop/w/a"], holders=[]),
+            work("runner", "runner:shop:fix/a", 4.0, GB, repo="me/shop", branch="fix/a", pr=7),
+            work("distribution", "distribution", 2.0, holders=[CLAUDE]))
+        self.reads(*works)
+        self.pass_by(1)
+        self.assertEqual(13, self.told()["threads"])
+        silent = {"busy": 20.0, "docker": 7.0, "docker_memory": 2 * GB, "engine": False, "works": ()}
+        for machine in (silent, None):
+            with self.subTest(machine):
+                self.machine = machine
+                self.pass_by(1)
+                told = self.told()
+                self.assertIsNone(told["parts"])
+                self.assertEqual((GB, ["distribution"]), (told["memory"], told["claims"]))
+        self.assertEqual(1.67, told["threads"], "one of its own, and the distribution's two for a third of the time")
+        self.reads(*works)
+        self.pass_by(1)
+        self.assertEqual({"own": (2, GB), "containers": (3, GB), "checks": (2, GB)}, self.parts())
+
     def test_a_task_whose_repository_is_not_told_has_its_own_figure(self):
         def broken():
             raise OSError("no git")
