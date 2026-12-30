@@ -15,8 +15,8 @@ on:
   # of a four-hourly one here, so the back-off never rests on it.
   schedule:
     - cron: '11,41 * * * *'
-  # For a try that is due where no schedule came: the harness's conductor starts it. No input, so whoever starts it
-  # gets the script's one look and picks neither the run nor the try.
+  # For a try that is due where no schedule came: the harness's conductor starts it. No input, so it does what any
+  # other start does, and whoever starts it picks neither the run nor the try.
   workflow_dispatch:
 
 permissions: {}
