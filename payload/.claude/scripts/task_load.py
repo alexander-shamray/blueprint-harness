@@ -215,12 +215,17 @@ class Load:
             # The first one, or one after a sleep: nothing to count from.
             self.steps, self.turned = [], None
             return
-        span = at - was
+        span, docker = at - was, 0.0
+        used = since(before.own, now.own)
+        if machine:
+            # Docker's own programs serve every task, and stand in Docker's line whoever started them.
+            own = {pid: one for pid, one in now.own.items() if not machine_load.DOCKER.match(one.name)}
+            docker, now = sum(used[pid] for pid in now.own.keys() - own.keys()), Reading(now.spent, own)
         step = {
             "span": span,
-            "threads": {"own": max(0.0, now.spent - before.spent) / span},
+            "threads": {"own": max(0.0, now.spent - before.spent - docker) / span},
             "memory": {"own": sum(one.memory for one in now.own.values())},
-            "programs": _by_name(now.own, since(before.own, now.own)),
+            "programs": _by_name(now.own, used),
             "claims": set(),
             "machine": machine}
         self.known |= {(pid, one.started) for pid, one in now.own.items()}

@@ -224,8 +224,27 @@ class ShareTests(FigureCase):
         self.pass_by(0)
         self.assertEqual([], self.told()["claims"])
 
+    def test_dockers_own_programs_are_dockers_whoever_started_them(self):
+        def read(cpu):
+            return tl.Reading(
+                cpu * 1.5,
+                {
+                    10: tl.Taken("claude.exe", 1, cpu / 2, GB),
+                    12: tl.Taken("com.docker.backend.exe", 2, cpu, 3 * GB)})
+        self.reads(work("docker", "docker", 4.0, 3 * GB))
+        for cpu in (0, 40):
+            self.now += 10
+            self.reading = read(cpu)
+            self.load.look(self.now)
+        told = self.told()
+        self.assertEqual(
+            (1, GB, ["claude"]),
+            (told["threads"], told["memory"], [one["name"] for one in told["programs"]]))
+
     def test_a_build_and_the_programs_of_another_distribution_go_by_who_asked_now(self):
-        self.reads(work("builds", "builds", 3.0, holders=[SUITE]), work("distribution", "distribution", 2.0, holders=[CLAUDE]))
+        self.reads(
+            work("builds", "builds", 3.0, holders=[SUITE]),
+            work("distribution", "distribution", 2.0, holders=[CLAUDE]))
         self.pass_by(1)
         self.assertEqual({"own": (3, GB), "containers": (3, 0), "checks": (0, 0)}, self.parts())
         self.reads(work("builds", "builds", 3.0, holders=[]), work("distribution", "distribution", 2.0, holders=[]))
