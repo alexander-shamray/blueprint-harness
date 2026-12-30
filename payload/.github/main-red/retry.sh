@@ -2,12 +2,16 @@
 # Reruns the failed jobs of the newest run of the event an open `main is red` issue names, a bounded number of times, each
 # written on the issue; of a run no push started, only the runner's red. A green that answers for every red on the issue
 # closes it, a try's or a newer push run's, and the rest is the owner's (docs/harness/working-rules.md, *CI*).
-# Usage: retry.sh [--wait], with GH_REPO set. `--wait` stays until no issue has a try left; without it, one look.
+# Usage: retry.sh [--wait | --due], with GH_REPO set. `--wait` stays until no issue has a try left; else it is one look.
 set -euo pipefail
 
-wait=''
-[ "${1:-}" != --wait ] || { wait=1; shift; }
-[ $# -eq 0 ] || { echo "usage: retry.sh [--wait]" >&2; exit 2; }
+wait='' only_due=''
+case ${1:-} in
+  --wait) wait=1; shift ;;
+  # The one look with nothing written or rerun: it prints `due: <try>` for each try the look would start.
+  --due) only_due=1; shift ;;
+esac
+[ $# -eq 0 ] || { echo "usage: retry.sh [--wait | --due]" >&2; exit 2; }
 
 WAITS=(15 30 60)
 POLL=300
@@ -20,8 +24,14 @@ EVENTS='["push", "schedule", "workflow_dispatch"]'
 NO_FIX=agent-skip
 
 # Bounds every call below: `gh` never gives up on a connection that stalls, and one would hold the wait to the job's
-# limit. A call ended so exits 124 and `-v` names it in the log; a write among them may have landed.
-gh() { timeout -v 60 gh "$@"; }
+# limit. A call ended so exits 124 and `-v` names it in the log; a write among them may have landed. Under `--due` only
+# the reads named here are made, so a write added below is left out too; each `gh api` in this file is a read.
+gh() {
+  if [ -n "$only_due" ]; then
+    case "$1 $2" in "api "* | "issue list" | "issue view") ;; *) return 0 ;; esac
+  fi
+  timeout -v 60 gh "$@"
+}
 
 # Whether a red job is the runner's, by the steps GitHub records: `.claude/scripts/gh-checks-rerun.sh` owns the rule and
 # its reasons, and this file is run alone, so it holds a copy, which test_main_red_retry.py keeps equal.
@@ -485,6 +495,9 @@ $SIGNED" || return 1
     # From the later of the attempt's end and the last try, so a try GitHub refused still spaces the next.
     due=$(((last_at > ended ? last_at : ended) + WAITS[tries] * 60))
     [ "$(date +%s)" -ge "$due" ] || { echo "#$issue: try $((tries + 1)) of $total is not due yet"; return 0; }
+    # The attempt and the count change with each try, so a caller tells the next one from this.
+    [ -z "$only_due" ] ||
+      { echo "due: #$issue try $((tries + 1)) of $total after attempt $attempt of run $run"; return 0; }
     failed=$(gh api "repos/$GH_REPO/actions/runs/$run/jobs?per_page=100" --jq '.jobs[]
       | select(.conclusion | IN("failure", "cancelled", "timed_out"))
       | "- `\(.name)` (\(.conclusion)): " + ([.steps[]? | select(.conclusion | IN("failure", "cancelled", "timed_out"))
