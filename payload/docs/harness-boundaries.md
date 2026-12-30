@@ -4266,7 +4266,8 @@ open issue only the job and step names of the default branch's workflow, a
 commit, a run link, an attempt's number and conclusion, the event and id of a
 run of another event and fixed text, and puts on or takes off the one label
 `agent-skip`, never a line of a log, which can hold
-outside text. Admitted on 2026-12-01
+outside text. Started by `workflow_dispatch` it takes no input and does the
+same. Admitted on 2026-12-01
 (#741), and read again for the two added events on 2026-12-11 (#1151): the
 red-main titles by `main-red-open.sh`'s own rule, whose suffix is a workflow
 name in the repository's file and whose body holds a commit, a run link, the

@@ -306,6 +306,49 @@ class TheBackOffAndTheBound(Simulated):
         self.assertIn("Try 2 of 3:", self.written(second)[-1])
 
 
+class WhatIsDue(Simulated):
+    """`--due`, by which a caller learns that a look would start a try, with nothing written or rerun."""
+
+    def due(self, state: dict) -> list[str]:
+        left = self.start("--due", state=state)
+        self.assertEqual(0, left["exit"], left["out"])
+        self.assertEqual([], left["reruns"])
+        for kept, empty in (("comments", []), ("labels", []), ("closed", "")):
+            self.assertEqual(state.get(kept, empty), left[kept])
+        self.assertFalse([call for call in left["log"] if call[:2] not in (["issue", "list"], ["issue", "view"])
+                          and call[0] != "api"])
+        return [line for line in left["out"].splitlines() if line.startswith("due: ")]
+
+    def test_each_try_is_due_to_the_minute_and_has_a_name_of_its_own(self) -> None:
+        state = {"now": RED_AT, "runs": [run()]}
+        for number, minutes in enumerate((15, 30, 60), 1):
+            attempt, at = state["runs"][0]["attempt"], state["runs"][0]["ends"] + minutes * MINUTE
+            self.assertEqual([], self.due({**state, "now": at - 1}))
+            self.assertEqual(
+                [f"due: #7 try {number} of 3 after attempt {attempt} of run 41"],
+                self.due({**state, "now": at}))
+            state = self.start(state=state, now=at)
+            self.assertEqual(number, state["runs"][0]["attempt"] - 2, state["out"])
+
+    def test_a_spent_bound_a_closed_issue_and_a_green_run_have_none(self) -> None:
+        late = RED_AT + 600 * MINUTE
+        self.assertEqual([], self.due({**self.spent(), "now": late * 2}))
+        self.assertEqual([], self.due({"now": late, "stale": True}))
+        self.assertEqual([], self.due({"now": late, "runs": [run(conclusion="success")]}))
+
+    def test_a_look_that_would_first_label_the_issue_writes_no_label(self) -> None:
+        green = {"name": "smoke (published images)", "conclusion": "success", "steps": []}
+        state = {
+            "now": RED_AT + 15 * MINUTE,
+            "runs": [run(event="schedule"), run(40, "success", event="push")],
+            "jobs_of": {"40": [green]}}
+        self.assertEqual(["due: #7 try 1 of 3 after attempt 2 of run 41"], self.due(state))
+        self.assertTrue(self.start(state=state)["labels"], "the look itself labels it")
+
+    def test_a_failed_read_is_red(self) -> None:
+        self.assert_nothing_done(self.start("--due", now=RED_AT + 15 * MINUTE, fail=["issue view"]), code=1)
+
+
 class AGreenTryCloses(Simulated):
     def test_an_outage_that_ends_is_closed_on_its_cause_with_every_try_written(self) -> None:
         left = self.start("--wait", outage_ends=RED_AT + 40 * MINUTE)
@@ -1090,7 +1133,7 @@ class WhatItTries(Simulated):
         self.assert_nothing_done(left, code=1)
 
     def test_any_other_argument_is_refused(self) -> None:
-        for args in (("7",), ("--wait", "7")):
+        for args in (("7",), ("--wait", "7"), ("--due", "7"), ("--due", "--wait")):
             with self.subTest(args):
                 left = self.start(*args)
                 self.assertEqual(2, left["exit"])
@@ -1111,6 +1154,8 @@ class TheWorkflow(unittest.TestCase):
             self.assertIn(name, heard.split(", "))
         self.assertNotIn(re.search(r"(?m)^name: (.+)$", TEXT).group(1), heard.split(", "), "it would start itself")
         self.assertRegex(TEXT, r"(?m)^  schedule:\n    - cron: '")
+        # With no input, so whoever starts it chooses neither the run nor the try.
+        self.assertRegex(TEXT, r"(?m)^  workflow_dispatch:\n\n")
 
     def test_the_grants_the_one_group_and_the_script_of_main(self) -> None:
         self.assertEqual(["retry"], jobs_of(TEXT))
@@ -1177,6 +1222,8 @@ class TheWorkflow(unittest.TestCase):
             ("a red run in a public target", True, ("workflow_run", False, "", "failure")),
             ("a red run in a private target", False, ("workflow_run", True, "", "failure")),
             ("a red run in a private target with a runner", True, ("workflow_run", True, runner, "failure")),
+            ("a dispatch in a private target with a runner", True, ("workflow_dispatch", True, runner)),
+            ("a dispatch in a private target", False, ("workflow_dispatch", True)),
             ("a skipped watcher", False, ("workflow_run", False, runner, "skipped")),
         ):
             with self.subTest(name):
