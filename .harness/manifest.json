@@ -1,5 +1,5 @@
 {
-  "harness_commit": "51cc6f79d3721e325f1f020857b70a20909ef1f4",
+  "harness_commit": "0b529119a7c0116ed18c7ab60678fbfe7b51ac93",
   "files": {
     ".claude/agents/branch-reviewer.md": "34e95769be8ef8585f15763518ef057fb76904eb7bb812ff603f6fd9d99d7ed5",
     ".claude/agents/bug-auditor.md": "6219201313c10252798ff249570298f4de6ad6a66690f3dc40510fd76859b4d7",
@@ -127,7 +127,7 @@
     ".claude/scripts/test_awake.py": "d3e97051399a9ad558ff6e7a2c44c27c7a3dc4db6b59503908d6461db31067cf",
     ".claude/scripts/test_cbx.py": "f25e1bf60913a46f407ce4b05a4fd206b8ce5f2ee4bab3d70e38f3561a66b5c2",
     ".claude/scripts/test_checks_token_refused.py": "d79f6cc7820cd74cc5044db3c40e0d43b4449d0e941ce19468ed712b3f203482",
-    ".claude/scripts/test_ci_suites.py": "ba3a315d5074e8dc42d78c2ad9003359ad66ae471351c074661650dff06d6c01",
+    ".claude/scripts/test_ci_suites.py": "7774d3191c8537bea4b57a6eb005bfa8ca1cf005293364b2fdb70949eb500f4c",
     ".claude/scripts/test_command_grants.py": "9c907823daf45e4146dcc0b7dd3899a9a1cd691bab518dd7e906565cfe27a2de",
     ".claude/scripts/test_command_runbooks.py": "0e586cadcd95af90172e63d24de2c5771354a031618b6b432972d28480be8907",
     ".claude/scripts/test_dependabot_own.py": "249ab0ce7f2451293a605bb3b5835aa674c48d2fea62859ae7ee432639a9871e",
