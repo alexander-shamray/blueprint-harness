@@ -1,5 +1,5 @@
 {
-  "harness_commit": "d7de895cc3fecd4c38076c962eb22b0cfc607157",
+  "harness_commit": "1509c0eac17f910bbd55ef652ede19b8ad98c045",
   "files": {
     ".claude/agents/branch-reviewer.md": "34e95769be8ef8585f15763518ef057fb76904eb7bb812ff603f6fd9d99d7ed5",
     ".claude/agents/bug-auditor.md": "6219201313c10252798ff249570298f4de6ad6a66690f3dc40510fd76859b4d7",
@@ -94,7 +94,7 @@
     ".claude/scripts/issue_decisions.py": "b820ff0a4d5bf7ec64facbe1a6707d1aa055f27b71cf9b13c53d3963ff3339eb",
     ".claude/scripts/issue_filing.py": "7fc20ed484e02760f353811a8c124d6ada60473a4b370741863914f4f3ae07b0",
     ".claude/scripts/issue_sibling.py": "ec1373a27fedc2b17035f40850d822287995ef7de8a9e1c37b29c15c63d500bc",
-    ".claude/scripts/machine_load.py": "8b8ae978bbe5de8e5ef7ca86c0387714569647e51d747a7fe153b4bf30735552",
+    ".claude/scripts/machine_load.py": "7cd9e08cddd8d2ee52c4129129be02c3759afb50e7e299a19213059be790e4bf",
     ".claude/scripts/main-red-guard.sh": "9fec841d1adecfba1c9cc0812a8501c917dbef12b3da260c09ec6bfab6e3cd77",
     ".claude/scripts/main-red-open.sh": "c8bb2a07c27fcb8eaf77b84651a749d2a4e5f0aab8e7f808b8173accfa6e7808",
     ".claude/scripts/pick-python.sh": "dd79e149ddb613702748b73554ffc961f028b4b12adf7fa7706d603e7376e950",
@@ -191,7 +191,7 @@
     ".claude/scripts/test_issue_decisions.py": "45fb3e4cc238950e19f09cc0ee1e50e984fcbac5b6ed452bb134c1efce754343",
     ".claude/scripts/test_issue_sibling.py": "d9715af947381d3e795c0efc42c90c9d27268d050c09b0fa69eddecdbdbb3b8c",
     ".claude/scripts/test_link_skips.py": "a97583021caa47313583e776ec5cb5195b461ef8c9004cbcc74442dd65348eeb",
-    ".claude/scripts/test_machine_load.py": "406947ba40b24ce46c9ebc0a11bd39a44725bd97b7cf4f058e1c8cf6e9f2cc24",
+    ".claude/scripts/test_machine_load.py": "e966d82eaac01fc0cc27302ce4e5999dd8aa5ca0140d5c5e12a28bd40261c37f",
     ".claude/scripts/test_main_red_guard.py": "73e7aaeaf9b72af38be38edb86c8fec2f7f4f196692adec698de5d2b0dfd8ab1",
     ".claude/scripts/test_main_red_open.py": "e95936d61f829602be9fe9a7690395793f75fd9318b98ff538da558b2e905ca4",
     ".claude/scripts/test_pick_python.py": "4fbe8ff6d2a5bcfae5b4326d7b8b571a7e63abf196be7a0dc76ce80d1ebc86a2",
