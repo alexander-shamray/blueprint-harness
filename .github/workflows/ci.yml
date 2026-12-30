@@ -153,7 +153,8 @@ jobs:
 
   # The viewer imports `dispatch_board` and `dispatch_run` from beside it. Here that is the rendered root, which the
   # owner's viewer runs on; `payload-viewer` runs the same suites against the payload, which is ahead of the root until
-  # the next sync, so either can be red where the other is green.
+  # the next sync, so either can be red where the other is green. Each is two jobs by a suite name's last letter, `h`,
+  # `t` and `y` holding near half of the time, since one whole took 283 s and set the guard's length.
   sync-tool-viewer:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -166,13 +167,28 @@ jobs:
         with:
           python-version: '3.14'
 
-      - run: python -m unittest discover -s viewer -t .
+      - run: python -m unittest discover -s viewer -t . -p 'test_*[hty].py'
+
+  # Every viewer suite `sync-tool-viewer` leaves out.
+  sync-tool-viewer-rest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.14'
+
+      - run: python -m unittest discover -s viewer -t . -p 'test_*[!hty].py'
 
   # The job id is the required-check context in the `main` ruleset; renaming it makes every pull request wait for a
   # check that never reports. Green only where every job it needs passed: one skipped or cancelled is no pass. It
   # runs on a cancelled run too, since a job its condition skips passes a required check.
   sync-tool:
-    needs: [sync-tool-suites, sync-tool-viewer]
+    needs: [sync-tool-suites, sync-tool-viewer, sync-tool-viewer-rest]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -440,13 +456,40 @@ jobs:
 
       - name: Test the viewer against the payload
         working-directory: ${{ runner.temp }}/rendered
-        run: python -m unittest discover -s viewer -t .
+        run: python -m unittest discover -s viewer -t . -p 'test_*[hty].py'
+
+  # Every viewer suite `payload-viewer` leaves out.
+  payload-viewer-rest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.14'
+
+      - name: Apply the payload to a worktree of this commit
+        run: |
+          set -euo pipefail
+          rendered="$RUNNER_TEMP/rendered"
+          git worktree add --detach "$rendered" HEAD
+          mkdir -p "$rendered/.harness"
+          jq -s '.[0].local += [.[1].local[] | select(startswith(".claude/") or startswith("docs/commands/"))] | .[0]' \
+            targets/blueprint-backend.config.json .harness/config.json > "$rendered/.harness/config.json"
+          python -m harness_sync apply --payload payload --target "$rendered" --commit "$(git rev-parse HEAD)"
+
+      - name: Test the viewer against the payload
+        working-directory: ${{ runner.temp }}/rendered
+        run: python -m unittest discover -s viewer -t . -p 'test_*[!hty].py'
 
   # As `sync-tool`, for the context `payload-suites (ubuntu-latest)`. `needs` reads the matrix as one result, as
   # `payload-windows` below does.
   payload-ubuntu:
     name: payload-suites (ubuntu-latest)
-    needs: [payload-suites, payload-viewer]
+    needs: [payload-suites, payload-viewer, payload-viewer-rest]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -500,9 +543,11 @@ jobs:
     needs:
       - sync-tool-suites
       - sync-tool-viewer
+      - sync-tool-viewer-rest
       - sync-tool
       - payload-suites
       - payload-viewer
+      - payload-viewer-rest
       - payload-ubuntu
       - payload-windows
       - payload-macos
@@ -591,8 +636,8 @@ jobs:
           WORKFLOW: ci
           EVENT: ${{ github.event_name }}
           ISSUE: ${{ steps.file.outputs.issue }}
-          # This repository's own code: the suites of `sync-tool`'s parts, and the viewer's, which `payload-viewer`
-          # runs too.
+          # This repository's own code: the suites of `sync-tool`'s parts, and the viewer's, which the
+          # `payload-viewer` jobs run too.
           CODE_JOBS: sync-tool*
           CODE_TESTS: viewer.*
         run: bash payload/.github/main-red/record.sh "$ISSUE"
