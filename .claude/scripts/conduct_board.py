@@ -111,6 +111,7 @@ STATUSES = ("pending", "running", "done", "failed")
 CONDITIONS = {
     "pr-merged": "number",
     "sync-pr-open": None,
+    "copies-pr-open": None,
     "issue-closed": "number",
     "checks-green": "number",
     "dispatch-run-closed": None,
@@ -2439,7 +2440,7 @@ def _brought(known, named, since):
     entry = known.entries.get(named["id"], {})
     if named["kind"] == "wait":
         return later(entry.get("unmet"), since) or later(entry.get("opened"), since) or (
-            named["cond"]["type"] == "sync-pr-open" and any(
+            named["cond"]["type"] in ("sync-pr-open", "copies-pr-open") and any(
                 record["repo"] == named["repo"] and record["by"] == "the owner" and not record["dropped"]
                 and later(record["at"], since) and later(entry.get("ended"), record["at"])
                 for record in additions(known.directory)))

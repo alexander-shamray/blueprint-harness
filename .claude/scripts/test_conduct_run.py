@@ -28,6 +28,9 @@ from test_awake import HOLD, RELEASE, FakeKernel32
 from test_conduct_board import ADMIN, BACKEND, FRONTEND, HARNESS, NIGHT, Workspace, old_run, step, task_row, wait
 
 CHILD = 70
+# The pull request that refreshes targets/, as `sync_pr.py list` prints it, and its reader, which the cases stand in for.
+COPIES = {"number": 80, "head": "chore/target-config-copies", "oid": "d" * 40}
+COPIES_OPEN, COPIES_OPENED = cr._copies_open, cr._copies_opened
 # The process table itself, which the cases below put a stand-in over.
 CREATED = conduct_watch.created
 RESET = "2099-01-01T05:00:00+00:00"
@@ -54,7 +57,7 @@ class Runs(Workspace):
     def setUp(self):
         super().setUp()
         self.table[os.getpid()] = 500.0
-        self.spawned, self.slept, self.pulls, self.syncs, self.opened = [], [], {}, set(), {}
+        self.spawned, self.slept, self.pulls, self.syncs, self.opened, self.copies = [], [], {}, set(), {}, []
         # One sleep between two passes; a case of the glances between them sets the real one.
         for name in ("GLANCE", "HEED"):
             glance = mock.patch.object(cr, name, cr.POLL)
@@ -69,6 +72,8 @@ class Runs(Workspace):
             ("_pull", lambda repo, number: self.pulls.get((repo.name, number), "OPEN")),
             ("_sync_open", lambda repo, other=None: repo.name in self.syncs),
             ("_sync_opened", lambda repo: self.opened.get(repo.name)),
+            ("_copies_open", lambda repo: next(iter(self.copies), None)),
+            ("_copies_opened", lambda repo: None),
             ("foreign_state", lambda _path, slug, number: self.foreign(slug, number))
         ):
             patch = mock.patch.object(cr, name, value)
@@ -613,6 +618,7 @@ class AWait(Runs):
         cases = {
             "pr-merged": ({"number": 5}, lambda: self.pulls.update({(BACKEND, 5): "MERGED"})),
             "sync-pr-open": ({}, lambda: self.syncs.add(BACKEND)),
+            "copies-pr-open": ({}, lambda: self.copies.append(COPIES)),
             "issue-closed": ({"number": 5}, closed),
             "checks-green": ({"number": 5}, lambda: None),
             "dispatch-run-closed": ({}, lambda: self.put(theirs / "report.md", "x\n")),
@@ -673,6 +679,20 @@ class AWait(Runs):
             self.assertIsNone(SYNC_OPENED(repo))
         with mock.patch.object(cr, "_child", side_effect=[listed, (0, "{}", "")]):
             self.assertRaises(cr.Refusal, SYNC_OPENED, repo)
+
+    def test_the_copies_pull_request_is_dated_by_its_head_and_none_is_read_from_an_older_checkout(self):
+        repo = cb.repositories([HARNESS])[0]
+        for listed, found in (({"copies": COPIES}, COPIES), ({"copies": None}, None), ({}, None)):
+            answer = (0, json.dumps({"take": None, "rest": [], **listed}), "")
+            with self.subTest(listed=listed), mock.patch.object(cr, "_child", return_value=answer):
+                self.assertEqual(found, COPIES_OPEN(repo))
+        self.assertIsNone(COPIES_OPENED(repo))
+        self.copies.append(COPIES)
+        with mock.patch.object(cr, "_gh", return_value="2026-12-29T10:00:00Z\n") as gh:
+            self.assertEqual("2026-12-29T10:00:00Z", COPIES_OPENED(repo))
+        self.assertIn(f"repos/{repo.slug}/commits/{COPIES['oid']}", gh.call_args.args)
+        with mock.patch.object(cr, "_gh", return_value="\n"):
+            self.assertRaises(cr.Refusal, COPIES_OPENED, repo)
 
     def test_a_wait_with_a_number_waits_for_a_sync_other_than_that_one(self):
         # The sync a night held for a later one stays open until that later one opens, and is no sync to wait for.
@@ -1650,6 +1670,31 @@ class TheSyncWorkflow(Runs):
         self.assertIsNone(self.due())
         self.assertEqual([TIP], self.sent)
         self.assertEqual(TIP, cb.load(self.run_dir, "sync.json")["tip"])
+
+    def test_the_copies_pull_request_asks_for_a_night_once_a_head_where_none_is_ahead(self):
+        said = f"copies: {HARNESS}#80 refreshes targets/, and no night is ahead there"
+        self.runs = [{"status": "completed", "createdAt": ago(1), "headSha": TIP}]
+        self.start()
+        self.assertIsNone(self.due())
+        self.copies = [COPIES]
+        self.planned(step("s1", HARNESS))
+        self.assertIsNone(self.due(), "the night ahead lands it")
+        self.wake()
+        self.assertIsNone(self.due(), "the night running lands it")
+        with mock.patch.object(cr, "plan", lambda _directory: [step("s1", HARNESS, status="done")]):
+            self.assertEqual(said, self.due())
+            self.assertIsNone(self.due(), "said once for a head")
+            self.copies = [{**COPIES, "oid": "e" * 40}]
+            self.assertEqual(said, self.due())
+
+    def test_a_harness_outside_the_scope_or_on_pause_is_asked_for_no_night(self):
+        self.copies, harness = [COPIES], cb.repositories([HARNESS])[0]
+        self.start(6, "--repos", f"{BACKEND},{ADMIN}")
+        self.assertIsNone(cr.copies_due(self.run_dir, harness))
+        with mock.patch.object(cr, "scope", lambda _directory: [HARNESS]):
+            with mock.patch.object(cr, "paused", lambda _steps: {HARNESS: None}):
+                self.assertIsNone(cr.copies_due(self.run_dir, harness))
+            self.assertIsNotNone(cr.copies_due(self.run_dir, harness))
 
     def test_a_run_waiting_running_or_made_for_mains_tip_dispatches_none(self):
         self.held_night()

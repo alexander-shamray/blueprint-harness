@@ -166,6 +166,7 @@ both of `conduct_checks.py`'s can take minutes: give each `timeout` 600000.
    - **The listener ended on `sync: …`**: in each target with no night
      ahead, a `sync-pr-open` wait, its `number` the pull request the line
      names there, and a `run` after it naming it; then step 4.
+   - **It ended on `copies: …`**: the same there, by a `copies-pr-open` wait.
    - **The listener ended on `free <k>: <why>`**: ready rows with no night
      ahead are a night, as below; a give-back waiting on nothing of the
      owner's is answered as a `held` line is; then step 4.
