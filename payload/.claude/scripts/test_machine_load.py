@@ -157,6 +157,19 @@ class WhoseTests(TakeCase):
             told.append((works[f"runner:shop:{one['branch']}"]["memory"] // GB, "container:sql" in works))
         self.assertEqual([(2, False), (2, False), (1, True), (2, False)], told)
 
+    def test_what_mounts_a_runners_directory_and_is_left_up_is_not_of_its_next_job(self):
+        at, told = "/var/lib/ci-runner/shop/_work/shop", []
+        tool = listed("tool", 0, mounts=[at])
+        api, anew = (listed(name, 0, labels=compose("ci", "api", at)) for name in ("api", "anew"))
+        first, second = job("fix/a"), job("fix/b", 8)
+        for one, up in ((first, api), (None, api), (second, api), (second, anew)):
+            self.made.jobs, self.made.listed = {"shop": one}, [runner("shop", 0), tool, up]
+            self.reads()
+            works = {work["key"]: work for work in self.reads()["works"]}
+            held = works[f"runner:shop:{one['branch'] if one else ''}"]["memory"] // GB
+            told.append((held, "container:tool" in works, "project:ci" in works))
+        self.assertEqual([(3, False, False), (1, True, True), (1, True, True), (2, True, False)], told)
+
     def test_the_last_who_held_a_container_stand_until_another_does(self):
         self.made.processes.update({11: ("testhost.exe", 0.0), 12: ("testhost.exe", 0.0)})
         self.made.listed, holders = [listed("sql", 0, ports=[500])], []
