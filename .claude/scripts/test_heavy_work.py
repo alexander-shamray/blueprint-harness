@@ -38,6 +38,8 @@ class Machine(unittest.TestCase):
         self.addCleanup(held.cleanup)
         self.home, self.load, self.downs, self.code = Path(held.name).resolve() / "heavy-work", EASY, [], 0
         self.stacks, self.clock, self.on_sleep = set(OWNERS), 0.0, []
+        # The project each image was built for, and what a prune of them exits with.
+        self.images, self.prunes, self.prune_code = set(OWNERS), [], 0
         self.procs, self.births = {1: hang_watch.Proc(1, 0, 1.0, 0, "explorer.exe")}, {}
         for pid in self.SESSIONS.values():
             self.live(pid)
@@ -78,6 +80,11 @@ class Machine(unittest.TestCase):
             del self.procs[pid]
 
     def docker(self, argv, cwd, timeout, env):
+        if argv[1] == "image":
+            self.prunes.append((argv, str(cwd), env))
+            if not self.prune_code:
+                self.images.discard(argv[-1].partition("project=")[2])
+            return self.prune_code, b"", b"a prune operation is already running\n" if self.prune_code else b""
         self.downs.append((argv, str(cwd), env))
         if not self.code:
             self.stacks.discard(argv[argv.index("-p") + 1])
@@ -103,10 +110,21 @@ class Machine(unittest.TestCase):
         self.assertEqual(0, code, said)
         project = re.search(r"docker compose -p (\S+)`", said)[1]
         self.stacks.add(project)
+        self.images.add(project)
         return project
 
     def down_of(self, project):
         return ["/bin/docker", "compose", "-p", project, "down", "--volumes", "--remove-orphans"]
+
+    def prune_of(self, project):
+        return [
+            "/bin/docker",
+            "image",
+            "prune",
+            "--all",
+            "--force",
+            "--filter",
+            f"label=com.docker.compose.project={project}"]
 
 
 class TheReading(unittest.TestCase):
@@ -398,6 +416,44 @@ class TheStack(Machine):
         self.assertEqual(self.home.anchor, cwd)
         self.assertEqual(set(OWNERS), self.stacks)
 
+    def test_the_images_a_stack_built_go_with_it_and_no_other_does(self):
+        project = self.raised()
+        code, said = self.cli("release")
+        self.assertEqual(0, code)
+        self.assertTrue(said.endswith(f"{project} taken down"), said)
+        self.assertEqual([self.prune_of(project)], [argv for argv, *_ in self.prunes])
+        self.assertEqual(set(OWNERS), self.images)
+
+    def test_images_that_would_not_go_are_said_and_keep_no_lock(self):
+        self.raised()
+        self.prune_code = 1
+        code, said = self.cli("release")
+        self.assertEqual(0, code)
+        self.assertIn("taken down, but its images were not removed: a prune operation is already running", said)
+        self.assertIsNone(self.holder())
+
+    def test_a_prune_that_hangs_keeps_no_lock(self):
+        self.raised()
+
+        def hangs(argv, *rest):
+            if argv[1] == "image":
+                raise subprocess.TimeoutExpired("docker", 300)
+            return self.docker(argv, *rest)
+        with mock.patch.object(hw, "run_bounded", hangs):
+            code, said = self.cli("release")
+        self.assertEqual(0, code)
+        self.assertIn("its images were not removed: ", said)
+        self.assertIsNone(self.holder())
+
+    def test_the_next_take_says_the_images_a_dead_session_left(self):
+        left = self.raised()
+        self.dies("one")
+        self.as_session("two")
+        self.prune_code = 1
+        code, said = self.cli("take", "stack")
+        self.assertEqual(0, code)
+        self.assertIn(f"{left} taken down, but its images were not removed", said)
+
     def test_one_left_by_a_session_that_died_is_taken_down_before_the_next_is_raised(self):
         left = self.raised()
         self.dies("one")
@@ -452,10 +508,12 @@ class TheStack(Machine):
         self.as_session("two")
         self.code = 1
         self.on_sleep = [lambda: setattr(self, "code", 0)]
-        with contextlib.redirect_stdout(io.StringIO()) as out:
+        with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()):
             self.assertIn("taken: ", hw.take("stack"))
         self.assertIn(f"waits: {left} was not taken down: Cannot connect to the Docker daemon", out.getvalue())
         self.assertEqual(2, len(self.downs))
+        # The first try left the stack standing, so its images stayed too.
+        self.assertEqual([self.prune_of(left)], [argv for argv, *_ in self.prunes])
 
     def test_a_name_the_lock_never_gave_is_never_taken_down(self):
         self.raised()
@@ -466,7 +524,7 @@ class TheStack(Machine):
                 code, said = self.cli("release")
                 self.assertEqual(2, code)
                 self.assertIn("is no project name this lock gave", said)
-        self.assertEqual([], self.downs)
+        self.assertEqual([], self.downs + self.prunes)
 
     def test_a_docker_that_hangs_is_a_refusal(self):
         self.raised()

@@ -1,6 +1,7 @@
-"""What one executor takes of the machine, which `dispatch_run.py run` writes to `<group>.load.json` and the run viewer
-reads: the threads its programs kept busy over the last minute, ended ones included, their memory, and whether the task
-is heavy. Why it is counted so: docs/commands/dispatch.md, *What a task takes of the machine*.
+"""What one task takes of the machine, which `dispatch_run.py run` writes to `<group>.load.json` and the run viewer
+reads: the threads kept busy over the last minute by its executor's programs, ended ones included, by the containers it
+started and by its pull request's checks on this machine's own runners, their memory, and whether the task is heavy.
+Why it is counted so: docs/commands/dispatch.md, *What a task takes of the machine*.
 """
 
 import contextlib
@@ -8,96 +9,72 @@ import ctypes
 import json
 import os
 import re
-import struct
 import sys
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
 import hang_watch
-from dispatch_board import _write
+import machine_load
+from dispatch_board import _write, git
+from machine_load import GAP, READ_EVERY, Taken, since, windows_table
 
 SUFFIX = ".load.json"
-# Seconds between two readings, the span a figure is of, and the gap past which the machine slept between two of them.
-READ_EVERY, SPAN, GAP = 10.0, 60.0, 45.0
+# Where the harness forks the worktrees of its tasks.
+WORKTREES = "/.claude/worktrees/"
+# The seconds a figure is of.
+SPAN = 60.0
 # A task is heavy once every reading of a SPAN is past either, and no more once none of a SPAN is.
 HEAVY_SHARE, HEAVY_MEMORY = 1 / 3, 8 << 30
 PROGRAMS = 3
-# Docker's own programs, not the clients a task runs, `docker` and its plugins, and the machine its containers run in,
-# which Windows names `vmmem` or `vmmemWSL`.
-DOCKER = re.compile(r"vmmem|com\.docker\.|dockerd|docker[ -](desktop|agent)", re.IGNORECASE)
+PARTS = ("own", "containers", "checks")
 CGROUPS = Path("/sys/fs/cgroup")
 
 
 @dataclass(frozen=True)
-class Taken:
-    """A process: what it used of the processor since it started, in seconds, and its memory now, in bytes."""
-    name: str
-    started: float
-    cpu: float
-    memory: int = 0
+class Reading:
+    """`spent` is the processor time of every process the executor ever had, `own` those it has now."""
+    spent: float
+    own: dict
 
 
 @dataclass(frozen=True)
-class Reading:
-    """`spent` is the processor time of every process the executor ever had, `own` those it has now. `busy`, that of
-    the whole machine, and `docker`, Docker's processes, are None and empty where they are not read."""
-    spent: float
-    own: dict
-    busy: float | None = None
-    docker: dict = field(default_factory=dict)
+class Mine:
+    """What tells a task's containers and checks from another's: its worktree, its branch and its repository."""
+    worktree: str = ""
+    branch: str = ""
+    repo: str = ""
+
+    @classmethod
+    def of(cls, worktree, branch):
+        found = re.search(r"[/:]([^/:]+/[^/]+?)(?:\.git)?/?$", git(worktree, "remote", "get-url", "origin").strip())
+        return cls(machine_load.place(str(Path(worktree).resolve())), branch or "", found[1] if found else "")
+
+    def part(self, work, known):
+        """The part of this task a work of the machine is, None where it is not this task's. `known` is every program
+        its executor was ever seen with, by pid and start. No work is two tasks': its directory names one, and where
+        that names none, all who hold it must be this one's."""
+        if work["kind"] == "runner":
+            same = self.branch and work["branch"] == self.branch and work["repo"].lower() == self.repo.lower()
+            return "checks" if same else None
+        places, holders = (work.get(name, ()) for name in ("places", "holders"))
+        ours = [at for at in places if self.worktree and f"{at}/".startswith(f"{self.worktree}/")]
+        # Two worktrees may raise one Compose project between them.
+        others = any(WORKTREES in f"{at}/" for at in places if at not in ours)
+        alone = holders and all(any(tuple(one) in known for one in line) for line in holders)
+        if not others and (ours or alone):
+            # What it runs in another distribution is its programs as any other.
+            return "own" if work["kind"] == "distribution" else "containers"
+        return None
 
 
 # Windows
 
-def _windows_table():
-    """Every process by its pid. One call tells them all, those this user may not open, as Docker's machine, among them."""
-    ntdll, size = ctypes.WinDLL("ntdll"), ctypes.c_ulong(1 << 20)
-    while True:
-        held = ctypes.create_string_buffer(size.value)
-        code = ntdll.NtQuerySystemInformation(5, held, size, ctypes.byref(size)) & 0xFFFFFFFF
-        if code == 0:
-            break
-        if code != 0xC0000004:  # STATUS_INFO_LENGTH_MISMATCH: more started since
-            raise OSError(f"the processes could not be read: {code:#x}")
-        size = ctypes.c_ulong(size.value + (1 << 16))
-    raw, base, at, found = held.raw, ctypes.addressof(held), 0, {}
-    while True:
-        # SYSTEM_PROCESS_INFORMATION in 64 bits: the private working set at 8, the times from 32, the name's length and
-        # place at 56 and 64, the pid at 80.
-        memory, = struct.unpack_from("<q", raw, at + 8)
-        created, user, system = struct.unpack_from("<qqq", raw, at + 32)
-        length, name = struct.unpack_from("<H6xQ", raw, at + 56)
-        pid, = struct.unpack_from("<Q", raw, at + 80)
-        # Pid 0 is the idle time.
-        if pid:
-            text = raw[name - base:name - base + length].decode("utf-16-le", "replace") if name else ""
-            found[pid] = Taken(text, created / 1e7, (user + system) / 1e7, memory)
-        step, = struct.unpack_from("<I", raw, at)
-        if not step:
-            return found
-        at += step
-
-
-def _windows_busy():
-    from ctypes import wintypes
-    idle, system, user = (wintypes.FILETIME() for _ in range(3))
-    if not ctypes.WinDLL("kernel32").GetSystemTimes(*map(ctypes.byref, (idle, system, user))):
-        return None
-    # The system's time holds the idle time.
-    return (hang_watch._filetime(system) + hang_watch._filetime(user) - hang_watch._filetime(idle)) / 1e7
-
-
 def _windows(account):
     """Reads by `account`, the job object the hang watch put the executor in as it started."""
     def read():
-        table = _windows_table()
-        counted = account.spent(table, {}) if account else None
-        if counted is None:
-            return None
-        # One the executor started is its own.
-        docker = {pid: one for pid, one in table.items() if DOCKER.match(one.name) and pid not in counted[1]}
-        return Reading(*counted, _windows_busy(), docker)
+        counted = account.spent(windows_table(), {}) if account else None
+        return Reading(*counted) if counted else None
     return read
 
 
@@ -186,15 +163,6 @@ def source(executor, account):
 
 # The figures
 
-def _since(before, now):
-    """What each process of `now` used since `before`, by pid: all it used where it started in between."""
-    def was(pid, one):
-        old = before.get(pid)
-        return old.cpu if old and old.name == one.name and abs(old.started - one.started) <= hang_watch.START_TOLERANCE \
-            else 0.0
-    return {pid: max(0.0, one.cpu - was(pid, one)) for pid, one in now.items()}
-
-
 def _by_name(own, used):
     found = {}
     for pid, one in own.items():
@@ -204,15 +172,17 @@ def _by_name(own, used):
 
 
 class Load:
-    """One executor's figures, read once a READ_EVERY and written to `path`. Nothing here stops the executor or its
-    `run`: a reading that fails is told once and leaves the file as it was."""
+    """One task's figures, read once a READ_EVERY and written to `path`. Nothing here stops the executor or its `run`: a
+    reading that fails is told once and leaves the file as it was. `shared` gives the machine's reading, or None."""
 
-    def __init__(self, executor, path, account, read=None, threads=None):
+    def __init__(self, executor, path, account, read=None, threads=None, mine=None, shared=None):
         self.path, self.threads = Path(path), threads or os.cpu_count() or 1
         self.at = self.last = self.read = None
-        # Each reading of the last SPAN: its length, the executor's seconds, the machine's, Docker's, and by program.
+        # Each reading of the last SPAN.
         self.steps = []
         self.over, self.turned, self.heavy, self.told = [], None, [], False
+        self.shared = shared or (machine_load.Shared() if read is None and os.name == "nt" else lambda at: None)
+        self.mine, self.whose, self.known = Mine(), mine, set()
         with self._guarded():
             self.read = read or source(executor, account)
 
@@ -230,62 +200,108 @@ class Load:
         if self.read is None or self.at is not None and 0 <= at - self.at < READ_EVERY - 1:
             return
         with self._guarded():
-            self._take(at, self.read())
+            now, machine = self.read(), self.shared(at)
+            if machine and self.whose:
+                # Asked once, and only where there is something to tell apart: without it the task has its own programs.
+                whose, self.whose = self.whose, None
+                with self._guarded():
+                    self.mine = whose()
+            self._take(at, now, machine)
 
-    def _take(self, at, now):
-        before, since, self.last, self.at = self.last, self.at, now, at
+    def _take(self, at, now, machine):
+        before, was, self.last, self.at = self.last, self.at, now, at
         if now is None:
             return
-        if before is None or not 0 < at - since <= GAP:
+        if before is None or not 0 < at - was <= GAP:
             # The first one, or one after a sleep: nothing to count from.
             self.steps, self.turned = [], None
             return
-        span, used = at - since, _since(before.own, now.own)
-        busy = None if None in (before.busy, now.busy) else max(0.0, now.busy - before.busy)
-        self.steps.append((
-            span,
-            max(0.0, now.spent - before.spent),
-            busy,
-            sum(_since(before.docker, now.docker).values()),
-            _by_name(now.own, used)))
-        while sum(step[0] for step in self.steps[1:]) >= SPAN - 1:
+        span, docker = at - was, 0.0
+        used = since(before.own, now.own)
+        if machine:
+            # Docker's own programs serve every task, and stand in Docker's line whoever started them.
+            own = {pid: one for pid, one in now.own.items() if not machine_load.DOCKER.match(one.name)}
+            docker, now = sum(used[pid] for pid in now.own.keys() - own.keys()), Reading(now.spent, own)
+        step = {
+            "span": span,
+            "threads": {"own": max(0.0, now.spent - before.spent - docker) / span},
+            "memory": {"own": sum(one.memory for one in now.own.values())},
+            "programs": _by_name(now.own, used),
+            "claims": set(),
+            "machine": machine}
+        self.known |= {(pid, one.started) for pid, one in now.own.items()}
+        for work in machine["works"] if machine else ():
+            part = self.mine.part(work, self.known)
+            if part:
+                step["claims"].add(work["key"])
+                for name in ("threads", "memory"):
+                    step[name][part] = step[name].get(part, 0) + work[name]
+        self.steps.append(step)
+        while sum(step["span"] for step in self.steps[1:]) >= SPAN - 1:
             self.steps.pop(0)
-        self._judge(at, span, now)
+        self._judge(at, step)
         _write(self.path, json.dumps(self._told(at, now), ensure_ascii=False) + "\n")
 
-    def _judge(self, at, span, now):
-        over = ["threads"] * (self.steps[-1][1] / span > self.threads * HEAVY_SHARE)
-        over += ["memory"] * (sum(one.memory for one in now.own.values()) > HEAVY_MEMORY)
+    def _judge(self, at, step):
+        over = ["threads"] * (sum(step["threads"].values()) > self.threads * HEAVY_SHARE)
+        over += ["memory"] * (sum(step["memory"].values()) > HEAVY_MEMORY)
         if self.turned is None or bool(over) != bool(self.over):
-            self.turned = at - span
+            self.turned = at - step["span"]
         self.over = over
         # What makes a heavy task so may change while it is one.
         if at - self.turned >= SPAN - 1 or over and self.heavy:
             self.heavy = over
 
     def _told(self, at, now):
-        span = sum(step[0] for step in self.steps)
+        span, last = sum(step["span"] for step in self.steps), self.steps[-1]
         programs, memory = {}, {}
-        for name, used in (pair for step in self.steps for pair in step[4].items()):
+        for name, used in (pair for step in self.steps for pair in step["programs"].items()):
             programs[name] = programs.get(name, 0.0) + used / span
         for one in now.own.values():
             name = hang_watch._kind(one.name)
             memory[name] = memory.get(name, 0) + one.memory
         largest = sorted(memory, key=lambda name: (programs.get(name, 0.0), memory[name]), reverse=True)[:PROGRAMS]
-        busy = [step[2] for step in self.steps]
+        threads = {part: sum(step["threads"].get(part, 0.0) * step["span"] for step in self.steps) / span
+                   for part in PARTS}
+        parts = {part: {"threads": round(threads[part], 2), "memory": last["memory"].get(part, 0)} for part in PARTS}
         return {
             "at": datetime.fromtimestamp(at).astimezone().isoformat(timespec="seconds"),
             "of": self.threads,
-            "threads": round(sum(step[1] for step in self.steps) / span, 2),
-            "memory": sum(memory.values()),
+            "threads": round(sum(threads.values()), 2),
+            "memory": sum(last["memory"].values()),
             "spent": round(now.spent, 1),
             "heavy": self.heavy,
             "programs": [{"name": name, "threads": round(programs.get(name, 0.0), 2), "memory": memory[name]}
                          for name in largest],
-            "machine": None if None in busy else {
-                "busy": round(sum(busy) / span, 2),
-                "docker": round(sum(step[3] for step in self.steps) / span, 2),
-                "docker_memory": sum(one.memory for one in now.docker.values())}}
+            # None where the containers were not told, and the figure is of the executor alone.
+            "parts": parts if last["machine"] and last["machine"]["engine"] else None,
+            "claims": sorted(set().union(*(step["claims"] for step in self.steps))),
+            "machine": self._machine()}
+
+    def _machine(self):
+        """The whole machine over the same minute, by the readings of it there were, and what each work took of it."""
+        read = [(step["span"], step["machine"]) for step in self.steps if step["machine"]]
+        if not read:
+            return None
+        span, works = sum(each for each, _ in read), {}
+        for each, machine in read:
+            for work in machine["works"]:
+                held = works.setdefault(work["key"], {"threads": 0.0})
+                works[work["key"]] = {**work, "threads": held["threads"] + work["threads"] * each / span}
+        live = {work["key"] for work in read[-1][1]["works"]}
+        return {
+            **{name: round(sum(machine[name] * each for each, machine in read) / span, 2) for name in (
+                "busy",
+                "docker")},
+            "docker_memory": read[-1][1]["docker_memory"],
+            "works": [{
+                "key": key,
+                "kind": work["kind"],
+                "name": work["name"],
+                "branch": work.get("branch", ""),
+                "pr": work.get("pr"),
+                "threads": round(work["threads"], 2),
+                "memory": work["memory"] if key in live else 0} for key, work in works.items()]}
 
     def close(self):
         with self._guarded():
