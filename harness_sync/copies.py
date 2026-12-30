@@ -25,7 +25,7 @@ from harness_sync.private import REPO
 
 BRANCH = "chore/target-config-copies"
 SUBJECT = "chore(harness): targets/ follows the targets' own configs"
-# How long the pull request may wait to land before a run that finds it open is red.
+# How long the pull request may wait to land before a run that finds it open warns of it.
 PATIENCE = timedelta(days=1)
 BOT_EMAIL = IDENTITY[3].partition("=")[2]
 
@@ -34,6 +34,15 @@ BOT_EMAIL = IDENTITY[3].partition("=")[2]
 class Outcome:
     lines: list[str] = field(default_factory=list)
     problems: list[str] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class Judged:
+    """The open pull request as `judge` read it, and why no night may land it: nothing where one may."""
+    number: int
+    oid: str
+    faults: list[str]
 
 
 def copy_path(repo: str) -> str:
@@ -83,11 +92,15 @@ def _copy_of(repo: str, live: str, private_names: list[str]) -> str:
     return text
 
 
-def _at(harness: Path, rev: str, path: str) -> object:
+def _shown(harness: Path, rev: str, path: str) -> str | None:
     try:
-        return _parsed(_git(harness, "show", f"{rev}:{path}"))
+        return _git(harness, "show", f"{rev}:{path}")
     except SyncError:
         return None
+
+
+def _at(harness: Path, rev: str, path: str) -> object:
+    return _parsed(_shown(harness, rev, path))
 
 
 def _changed(harness: Path, older: str, newer: str) -> set[str]:
@@ -106,7 +119,8 @@ def _body(run_url: str | None) -> str:
             "it, without `own_words`. The sync workflow found them stale and wrote them; the suites here judge them as "
             "they judge a copy made by hand (`README.md`, *The sync workflow*).\n\n"
             "| | |\n|---|---|\n| Touch set | `targets/*.config.json` |\n| Closes | — |\n\n"
-            "A later run brings this pull request up to date while it is open. Nothing merges it by itself.\n\n"
+            "A later run brings this pull request up to date while it is open. A night in this repository lands it once "
+            "its checks are green, after it has compared each copy with its target's `main` again.\n\n"
             f"{FOOTER}{f', in run {run_url}' if run_url else ''}.\n")
 
 
@@ -121,7 +135,7 @@ def _open_pr(gh: GhRunner, base: str) -> dict | None:
         "--limit",
         LIST_LIMIT,
         "--json",
-        "number,baseRefName,isCrossRepository,createdAt"]))
+        "number,baseRefName,isCrossRepository,createdAt,body"]))
     if len(rows) >= int(LIST_LIMIT):
         raise SyncError(f"gh pr list returned {len(rows)} pull requests, its --limit, so it may be cut")
     # A fork can name a branch anything.
@@ -155,13 +169,13 @@ def _create(harness: Path, base: str, wanted: dict[str, str], gh: GhRunner, run_
     return int(number)
 
 
-def _branch(harness: Path, number: int) -> tuple[str, str, set[str], bool]:
+def _branch(harness: Path, number: int, main: str = "HEAD") -> tuple[str, str, set[str], bool]:
     """The open pull request's tip, where it left main, what it changes, and whether this module alone wrote it."""
     tip = _remote_tip(harness, BRANCH)
     if tip is None:
         raise SyncError(f"#{number} is open for {BRANCH} but origin has no such branch")
     _git(harness, "fetch", "-q", "origin", f"+refs/heads/{BRANCH}:refs/remotes/origin/{BRANCH}")
-    fork = _git(harness, "merge-base", "HEAD", tip).strip()
+    fork = _git(harness, "merge-base", main, tip).strip()
     changed = _changed(harness, fork, tip)
     authors = set(_git(harness, "log", "--format=%ae", f"{fork}..{tip}").split())
     # Somebody may repair it by a commit of their own, as a suite that pins what the config held; that is never lost.
@@ -174,7 +188,8 @@ def _update(harness: Path, base: str, wanted: dict[str, str], unread: set[str], 
     copies = {path for path in changed if path.startswith("targets/")}
     moved = _changed(harness, fork, "HEAD") & copies
     holds = (copies - unread == set(wanted)
-             and all(_at(harness, tip, path) == json.loads(text) for path, text in wanted.items())
+             # By its text, as `judge` compares it, so that a copy a night would refuse is written again here.
+             and all(_shown(harness, tip, path) == text for path, text in wanted.items())
              and not moved)
     if holds and not ours:
         return True
@@ -193,15 +208,50 @@ def _update(harness: Path, base: str, wanted: dict[str, str], unread: set[str], 
     return holds
 
 
-def _waiting(gh: GhRunner, pr: dict, now: datetime, held: bool) -> list[str]:
-    """What makes an open pull request a red run's. One this run wrote again has no verdict yet on its new head."""
-    number, problems = pr["number"], []
+def _waiting(gh: GhRunner, pr: dict, now: datetime, held: bool, out: Outcome) -> None:
+    """Say what holds an open pull request: a red check as a problem, and its age alone as a warning, since no target is
+    behind for it. One this run wrote again has no verdict yet on its new head."""
+    number = pr["number"]
     checks = json.loads(gh.run(["pr", "checks", str(number), "--json", "name,bucket"])) if held else []
     if red := sorted({check["name"] for check in checks if check["bucket"] in ("fail", "cancel")}):
-        problems.append(f"#{number}, which refreshes the copies under targets/, is red: {', '.join(red)}")
+        out.problems.append(f"#{number}, which refreshes the copies under targets/, is red: {', '.join(red)}")
     if now - datetime.fromisoformat(pr["createdAt"]) > PATIENCE:
-        problems.append(f"#{number}, which refreshes the copies under targets/, has been open for over a day: land it")
-    return problems
+        out.warnings.append(f"#{number}, which refreshes the copies under targets/, has been open for over a day, and no "
+                            "target is behind the payload for it: a night in this repository lands it, or its report "
+                            "says why not")
+
+
+def judge(harness: Path, own: str, gh: GhRunner, api: GhRunner) -> Judged | None:
+    """The open pull request against what a night may land unread: the workflow's own head, changing copies under
+    `targets/` alone, each what its target's `main` gives now. None where none is open; a read that fails raises."""
+    pr = _open_pr(gh, "main")
+    if pr is None:
+        return None
+    main, number, faults = "refs/remotes/origin/main", pr["number"], []
+    _git(harness, "fetch", "-q", "origin", f"+refs/heads/main:{main}")
+    tip, _, changed, ours = _branch(harness, number, main)
+    if not pr["body"].rstrip().rpartition("\n")[2].startswith(FOOTER):
+        faults.append("its description does not end as the sync workflow's does")
+    named = [entry["repo"] for entry in json.loads(_git(harness, "show", f"{main}:targets.json"))]
+    repos = {copy_path(repo): repo for repo in named if repo != own}
+    if stray := sorted(changed - repos.keys()):
+        faults.append(f"it changes {', '.join(map(repr, stray))}, no copy of a target's config")
+    elif not ours:
+        faults.append("it carries a commit the sync workflow did not write")
+    if not changed:
+        faults.append("it changes nothing")
+    for path in sorted(changed & repos.keys()):
+        live = _live(api, repos[path])
+        try:
+            # The private names are left out: the workflow held the text to them before it published it.
+            want = None if live is None else _copy_of(repos[path], live, [])
+        except ConfigError as exc:
+            faults.append(f"{repos[path]}'s {CONFIG} cannot be copied to {path}: {exc}")
+            continue
+        plain = _git(harness, "ls-tree", tip, "--", path).startswith("100644 blob ")
+        if want is None or not plain or _shown(harness, tip, path) != want:
+            faults.append(f"{path} is not what {repos[path]}'s main gives now; the next sync run writes it again")
+    return Judged(number, tip, faults)
 
 
 def refresh(
@@ -253,7 +303,7 @@ def refresh(
         elif wanted:
             held = _update(harness, base, wanted, unread, gh, pr["number"])
             out.lines.append(f"#{pr['number']} holds the copies of {', '.join(stale)} as the targets have them")
-            out.problems += _waiting(gh, pr, now, held)
+            _waiting(gh, pr, now, held, out)
         elif pr is not None and not out.problems:
             if not _branch(harness, pr["number"])[3]:
                 raise SyncError(f"#{pr['number']} has no copy left to refresh, but carries work this run did not write: "

@@ -13,8 +13,8 @@ from unittest import mock
 
 from harness_sync import private
 from harness_sync.__main__ import main
-from harness_sync.copies import BRANCH, Outcome, refresh
-from harness_sync.pr import SyncError
+from harness_sync.copies import BRANCH, Judged, Outcome, judge, refresh
+from harness_sync.pr import IDENTITY, SyncError
 from harness_sync.tests.test_main_red_job import _jobs
 from harness_sync.tests.test_pr import SEED, _load, git
 
@@ -51,7 +51,8 @@ class FakeGh:
                 "number": 42,
                 "baseRefName": "main",
                 "isCrossRepository": False,
-                "createdAt": "2026-12-26T11:00:00Z"})
+                "createdAt": "2026-12-26T11:00:00Z",
+                "body": self.created["--body"]})
             return "https://github.com/o/harness/pull/42\n"
         if args[:2] == ["pr", "view"]:
             return json.dumps({"headRefOid": git(self.origin, "rev-parse", f"refs/heads/{BRANCH}").strip()})
@@ -198,14 +199,27 @@ class ASecondRunWhileItIsOpen(CopiesCase):
         self.assertIn("PR: #42", git(self.origin, "show", "-s", "--format=%B", self.tip()))
         self.assertEqual(1, self.gh.did("create"))
 
-    def test_it_is_red_once_its_checks_are_or_a_day_has_passed(self) -> None:
+    def test_it_is_red_once_its_checks_are_and_a_day_alone_is_a_warning(self) -> None:
         self.gh.red = ["sync-tool"]
         for self.gh.bucket in ("fail", "cancel"):
             with self.subTest(bucket=self.gh.bucket):
                 self.assertRegex(self.refresh().problems[0], "#42.* is red: sync-tool")
         self.gh.red = []
-        self.assertEqual([], self.refresh(now=NOW + timedelta(hours=22)).problems)
-        self.assertRegex(self.refresh(now=NOW + timedelta(hours=24)).problems[0], "#42.* over a day")
+        young, old = (self.refresh(now=NOW + timedelta(hours=hours)) for hours in (22, 24))
+        self.assertEqual(([], [], []), (young.problems, young.warnings, old.problems))
+        self.assertRegex(old.warnings[0], "#42.* over a day, and no target is behind")
+
+    def test_a_copy_with_the_values_and_not_the_text_is_written_again(self) -> None:
+        # `judge` compares the text, so one left here would never land.
+        git(self.here, "fetch", "-q", "origin")
+        git(self.here, "checkout", "-q", "-B", BRANCH, f"origin/{BRANCH}")
+        (self.here / SHOP).write_text(json.dumps(json.loads(self.gh.live["o/shop"])), encoding="utf-8")
+        git(self.here, "add", "-A")
+        git(self.here, *IDENTITY, "commit", "-q", "--amend", "--no-edit")
+        git(self.here, "push", "-q", "-f", "origin", "HEAD")
+        git(self.here, "checkout", "-q", "main")
+        self.assertEqual([], self.refresh().problems)
+        self.assertEqual(self.gh.live["o/shop"], self.held(SHOP))
 
     def test_somebodys_repair_on_it_is_never_overwritten(self) -> None:
         repair = self.commit_by_hand("harness_sync.json")
@@ -253,6 +267,87 @@ class ASecondRunWhileItIsOpen(CopiesCase):
         self.gh.prs[0]["isCrossRepository"] = True
         self.refresh()
         self.assertEqual(2, self.gh.did("create"))
+
+
+class WhatANightMayLand(CopiesCase):
+    """`judge` over the pull request the workflow opened, and over one that fails each test alone."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.move("shop", local=["a.py"])
+        self.refresh()
+
+    def judge(self) -> Judged:
+        return judge(self.here, "o/harness", self.gh, self.gh)
+
+    def fault(self, text: str) -> None:
+        judged = self.judge()
+        self.assertEqual((42, self.tip(), 1), (judged.number, judged.oid, len(judged.faults)), judged.faults)
+        self.assertIn(text, judged.faults[0])
+
+    def forge(self, rel: str, text: str) -> None:
+        """A commit on the branch under the workflow's own name, which anybody who can push may write."""
+        git(self.here, "fetch", "-q", "origin")
+        git(self.here, "checkout", "-q", "-B", BRANCH, f"origin/{BRANCH}")
+        (self.here / rel).write_text(text, encoding="utf-8", newline="\n")
+        git(self.here, "add", "-A")
+        git(self.here, *IDENTITY, "commit", "-q", "-m", "chore: forged")
+        git(self.here, "push", "-q", "origin", "HEAD")
+        git(self.here, "checkout", "-q", "main")
+
+    def test_the_workflows_own_may_land(self) -> None:
+        self.assertEqual(Judged(42, self.tip(), []), self.judge())
+
+    def test_none_is_open(self) -> None:
+        self.gh.prs = []
+        self.assertIsNone(self.judge())
+        self.refresh()
+        for field, value in (("isCrossRepository", True), ("baseRefName", "dev")):
+            with self.subTest(field=field), mock.patch.dict(self.gh.prs[0], {field: value}):
+                self.assertIsNone(self.judge())
+
+    def test_a_commit_the_workflow_did_not_write(self) -> None:
+        self.commit_by_hand(DESK)
+        self.move("desk")
+        self.gh.live["o/desk"] = self.held(DESK)
+        self.assertIn("it carries a commit the sync workflow did not write", self.judge().faults)
+
+    def test_a_description_that_is_not_the_workflows(self) -> None:
+        self.gh.prs[0]["body"] += "\nAnd a note.\n"
+        self.fault("description")
+
+    def test_a_path_that_is_no_copy_of_a_target(self) -> None:
+        for rel in ("README.md", "targets/other.config.json", "targets/harness.config.json"):
+            with self.subTest(rel=rel):
+                self.forge(rel, "{}\n")
+                self.assertIn(repr(rel), self.judge().faults[0])
+
+    def test_a_copy_that_is_not_what_the_target_has(self) -> None:
+        self.forge(SHOP, json.dumps(config("o/shop", local=["evil.py"])) + "\n")
+        self.fault(f"{SHOP} is not what o/shop's main gives now")
+
+    def test_a_target_that_moved_since(self) -> None:
+        self.move("shop", local=["later.py"])
+        self.fault(f"{SHOP} is not what o/shop's main gives now")
+
+    def test_a_target_whose_config_is_gone_or_refused(self) -> None:
+        self.gh.live["o/shop"] = None
+        self.fault("is not what")
+        self.gh.live["o/shop"] = "not json"
+        self.fault("cannot be copied")
+
+    def test_a_copy_that_is_no_plain_file(self) -> None:
+        git(self.here, "fetch", "-q", "origin")
+        git(self.here, "checkout", "-q", "-B", BRANCH, f"origin/{BRANCH}")
+        git(self.here, "update-index", "--chmod=+x", SHOP)
+        git(self.here, *IDENTITY, "commit", "-q", "--amend", "--no-edit")
+        git(self.here, "push", "-q", "-f", "origin", "HEAD")
+        git(self.here, "checkout", "-q", "-f", "main")
+        self.fault("is not what")
+
+    def test_a_config_that_cannot_be_read_gives_no_verdict(self) -> None:
+        self.gh.live["o/shop"] = "HTTP 502"
+        self.assertRaises(SyncError, self.judge)
 
 
 class ACopyThatCannotBeRefreshed(CopiesCase):

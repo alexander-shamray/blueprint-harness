@@ -77,6 +77,10 @@ def _title() -> str:
     return re.search(r"title='([^']+)'", _job()).group(1)
 
 
+def _copies_title() -> str:
+    return re.search(r"\|\| title='([^']+)'", _job()).group(1)
+
+
 def _stub_dir(directory: str) -> Path:
     stub = Path(directory) / "gh"
     stub.write_text(STUB, encoding="utf-8", newline="\n")
@@ -147,7 +151,8 @@ class _StepCase(unittest.TestCase):
         api_fails: int = 0,
         needs: dict[str, object] | None = None,
         notes: dict[str, object] | None = None,
-        notes_fail: str = ""
+        notes_fail: str = "",
+        copies_alone: str = ""
     ) -> tuple[subprocess.CompletedProcess[str], str, str]:
         """The job's step's result, each `gh` and `sleep` line it ran and what it wrote for its outputs, its stub given
         `rows` for the listing, `jobs` for the run after `api_fails` failed reads, and `notes` for each check run."""
@@ -177,6 +182,7 @@ class _StepCase(unittest.TestCase):
                 "GITHUB_RUN_ID": "9",
                 "GITHUB_OUTPUT": output.as_posix(),
                 "GITHUB_SHA": "abc123",
+                "COPIES_ALONE": copies_alone,
                 "RUN_URL": "https://run"}
             result = subprocess.run([bash, path.as_posix()], capture_output=True, text=True, encoding="utf-8", env=env)
             return result, log.read_text(encoding="utf-8"), output.read_text(encoding="utf-8")
@@ -218,6 +224,26 @@ class TheRedJobTellsThemApart(_StepCase):
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertEqual("red=true\n", output)
         self.assertNotIn("api", log)
+
+    def test_copies_alone_is_told_only_where_every_other_job_passed(self) -> None:
+        def needs(targets: str, sync: str, copies: str) -> dict[str, object]:
+            return {name: {"result": result} for name, result in
+                    (("targets", targets), ("sync", sync), ("copies", copies))}
+        for results, alone in (
+            (("success", "success", "failure"), True),
+            (("success", "skipped", "failure"), True),
+            (("success", "failure", "failure"), False),
+            (("failure", "skipped", "failure"), False),
+            (("success", "cancelled", "failure"), False),
+            (("success", "failure", "success"), False)
+        ):
+            with self.subTest(results=results):
+                _, _, output = self.read(needs=needs(*results))
+                self.assertEqual(("copies_alone=true\n" if alone else "") + "red=true\n", output)
+        _, _, output = self.read(
+            {"jobs": [{**PAST_ITS_LIMIT, "name": "copies"}, PASSED]},
+            needs=needs("success", "success", "cancelled"))
+        self.assertEqual("copies_alone=true\nred=true\n", output)
 
     def test_a_queue_cancelled_job_is_red(self) -> None:
         result, log, output = self.read({"jobs": [SUPERSEDED, QUEUED, PASSED]})
@@ -270,9 +296,13 @@ class TheRedJobTellsThemApart(_StepCase):
 
 
 class TheScriptFilesOneIssue(_StepCase):
-    def run_script(self, rows: list[dict[str, object]]) -> tuple[subprocess.CompletedProcess[str], str]:
+    def run_script(
+        self,
+        rows: list[dict[str, object]],
+        copies_alone: str = ""
+    ) -> tuple[subprocess.CompletedProcess[str], str]:
         """The issue job's step's result and each `gh` line it ran."""
-        result, log, _ = self.run_step(_job(), rows)
+        result, log, _ = self.run_step(_job(), rows, copies_alone=copies_alone)
         return result, log
 
     def test_no_open_issue_files_one_with_its_severity_in_both_places(self) -> None:
@@ -282,6 +312,26 @@ class TheScriptFilesOneIssue(_StepCase):
         self.assertIn("## Severity\n\nmedium\n", log)
         self.assertIn("abc123: https://run", log)
         self.assertNotIn("issue comment", log)
+
+    def test_a_stale_copy_alone_files_under_its_own_title_and_says_no_target_is_behind(self) -> None:
+        self.assertIn("COPIES_ALONE: ${{ needs.sync-red.outputs.copies_alone }}", _job())
+        self.assertRegex(_red(), r"(?m)^      copies_alone: \$\{\{ steps\.read\.outputs\.copies_alone \}\}$")
+        synced = {"number": 7, "title": _title(), "author": BOT}
+        result, log = self.run_script([synced], copies_alone="true")
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertIn(f"issue create --title {_copies_title()} --label bug --label code --label medium", log)
+        self.assertIn("No target is behind the payload for it", log)
+        self.assertNotIn("issue comment", log)
+        result, log = self.run_script(
+            [synced, {"number": 8, "title": _copies_title(), "author": BOT}],
+            copies_alone="true")
+        self.assertIn("issue comment 8 --body", log)
+        self.assertNotIn("issue create", log)
+
+    def test_a_night_may_launch_an_issue_of_either_title(self) -> None:
+        owned = (ROOT / "payload/.claude/scripts/gh-issue-owned.sh").read_text(encoding="utf-8")
+        for title in (_title(), _copies_title()):
+            self.assertIn(f'  "{title}"\n', owned)
 
     def test_an_open_issue_takes_a_comment_and_no_second_one(self) -> None:
         result, log = self.run_script([
@@ -321,6 +371,11 @@ class TheTitleIsNotMainIsRed(unittest.TestCase):
         # README decides a red sync stops no landing, and `main-red-open.sh`'s rule on the title is what decides that.
         bash = shutil.which("bash")
         self.assertIsNotNone(bash, "bash is what the helper runs under")
+        for title in (_title(), _copies_title()):
+            with self.subTest(title=title):
+                self.not_red(bash, title)
+
+    def not_red(self, bash: str, title: str) -> None:
         with tempfile.TemporaryDirectory() as directory:
             _stub_dir(directory)
             env = {
@@ -330,7 +385,7 @@ class TheTitleIsNotMainIsRed(unittest.TestCase):
                 # Filed as the workflow files it, so the title rule is what decides, not the author rule.
                 "STUB_ROWS": json.dumps([{
                     "number": 7,
-                    "title": _title(),
+                    "title": title,
                     "url": "u",
                     "author": {"login": "app/github-actions", "is_bot": True}}])}
             result = subprocess.run([bash, str(HELPER)], capture_output=True, text=True, encoding="utf-8", env=env)
