@@ -58,7 +58,7 @@ def _build_parser() -> argparse.ArgumentParser:
     cop = sub.add_parser(
         "refresh-copies",
         help="open or bring up to date the pull request that brings targets/ level with the public targets' configs",
-        epilog="exit 0: level, or the pull request carries what is not; 1: a copy could not be refreshed, or the pull request is red or over a day old")
+        epilog="exit 0: level, or the pull request carries what is not; 1: a copy could not be refreshed, or the pull request is red")
     cop.add_argument(
         "--harness",
         type=Path,
@@ -186,6 +186,8 @@ def _refresh_copies(args: argparse.Namespace) -> int:
         print(line)
     for problem in outcome.problems:
         print(f"::error::{' '.join(problem.split())}", file=sys.stderr)
+    for warning in outcome.warnings:
+        print(f"::warning::{' '.join(warning.split())}", file=sys.stderr)
     return 1 if outcome.problems else 0
 
 
