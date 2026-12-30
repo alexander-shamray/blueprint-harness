@@ -739,7 +739,7 @@ class TheSurvey(Workspace):
         ):
             self.bodies[BACKEND, 1] = text
             with self.subTest(text):
-                self.assertEqual(day, cb._text_day(cb.repository(BACKEND), 1))
+                self.assertEqual(day, cb._text_day(cb.repository(BACKEND), 1)[0])
         self.start()
         for number in (1, 2, 3, 4):
             self.issue(BACKEND, number, "paused")
@@ -754,6 +754,43 @@ class TheSurvey(Workspace):
         self.assertEqual(
             [f"{BACKEND}#{n} {kind} Title" for n, kind in enumerate(("dated", "dated", "paused", "dated"), 1)],
             [line for line in self.survey() if line.endswith(" Title")])
+
+    def test_a_pause_is_lifted_by_its_day_alone_and_by_no_day_with_a_condition_beside_it(self):
+        self.start()
+        self.issue(BACKEND, 1, "paused")
+        plain, removed = "**Resume when.** Not before 2026-01-01.", "the paused label is removed"
+        for text, cell, lifted in (
+            (plain, removed, True),
+            (plain + "\n\nFiled by hand.", "Not before 2026-01-01 (owner, 2025-12-25)", True),
+            ("## Resume when\n\nRevisit on 2026-01-01.\n\n## Where\n\nThere.", removed, True),
+            ("**Resume when.** Not before 2026-01-01, and #3 is done.", removed, False),
+            ("**Resume when.** Not before 2026-01-01, once it is warm.", removed, False),
+            ("**Resume when.** From 2026-01-01 until 2026-01-02.", removed, False),
+            ("## Resume when\n\nNot before 2026-01-01.\n\nThe pilot has ended.", removed, False),
+            ("**Resume when.**\n\n- Not before 2026-01-01\n\n- #3 is done", removed, False),
+            (plain, "Not before 2026-01-01 (owner, 2025-12-25), and 3 is done", False),
+            (plain, "#3 closes", False),
+            ("", "2026-01-01", False)
+        ):
+            self.bodies[BACKEND, 1] = text
+            self.tasks(BACKEND, paused=[f"| 1 | Fix it | paused | cold | {cell} |"])
+            cb.save(self.run_dir, "survey.json", {})
+            self.survey()
+            with self.subTest(text, cell=cell):
+                self.assertEqual(lifted, cb.lifts(cb.load(self.run_dir, "survey.json")[BACKEND]["issues"][0]))
+
+    def test_a_text_read_before_its_condition_was_kept_is_read_once_more(self):
+        self.start()
+        self.issue(BACKEND, 1, "paused")
+        self.bodies[BACKEND, 1] = "**Resume when.** Not before 2026-01-01."
+        self.survey()
+        read = cb.load(self.run_dir, "survey.json")
+        del read[BACKEND]["issues"][0]["text_alone"]
+        cb.save(self.run_dir, "survey.json", read)
+        self.text_reads.clear()
+        self.survey()
+        self.survey()
+        self.assertEqual([(BACKEND, 1)], self.text_reads)
 
     def test_the_text_of_an_issue_the_owner_did_not_open_names_no_day(self):
         self.start()
@@ -4272,6 +4309,48 @@ class TheQuestions(Workspace):
                             **({} if day is None else {"day": day})}]}})
             with self.subTest(day):
                 self.assertEqual(said, self.unasked())
+
+    def paused_until(self, day, **fields):
+        self.surveyed(8, kind="paused")
+        read = cb.load(self.run_dir, "survey.json")
+        read[BACKEND]["issues"][0].update(day=day.isoformat(), **fields)
+        cb.save(self.run_dir, "survey.json", read)
+
+    def test_an_answer_before_the_day_of_a_pause_settles_it_until_that_day_alone(self):
+        # On 2026-12-30 twelve issues reached their day, and a question of 2026-12-25 hid each of them.
+        self.put(self.parent / BACKEND / ".claude" / "scripts" / "issue_decisions.py", DECISIONS)
+        self.planned(step("s1"))
+        day = date.today()
+        self.paused_until(day)
+        self.ask("Does it wait for its day?", "--issue", f"{BACKEND}#8")
+        self.assertEqual([], self.unasked(), "an open question names it")
+        self.assertEqual(0, self.answer("Q1")[0])
+        self.assertEqual([], self.unasked(), "answered on its day")
+        questions = cb.load(self.run_dir, "questions.json")
+        questions["Q1"]["answered"] = f"{day - timedelta(days=5)}T12:00:00.000+00:00"
+        cb.save(self.run_dir, "questions.json", questions)
+        for ahead, said in ((1, []), (0, [f"unasked {BACKEND}#8"]), (-1, [f"unasked {BACKEND}#8"])):
+            self.paused_until(day + timedelta(days=ahead))
+            with self.subTest(ahead=ahead):
+                self.assertEqual(said, self.unasked())
+        self.ask("Its day has come. Lift it?", "--issue", f"{BACKEND}#8")
+        self.assertEqual([], self.unasked())
+        self.assertEqual(0, self.answer("Q2")[0])
+        self.assertEqual([], self.unasked(), "answered after its day")
+        self.paused_until(day + timedelta(days=9))
+        self.assertEqual([], self.unasked(), "moved later")
+        later = day + timedelta(days=9)
+        with mock.patch.object(cb, "date", mock.Mock(wraps=date, today=lambda: later)):
+            self.assertEqual([f"unasked {BACKEND}#8"], cb.owner_lines(self.run_dir, cb.plan(self.run_dir), {}))
+
+    def test_an_issue_its_day_alone_lifts_is_said_with_why(self):
+        self.planned(step("s1"))
+        today = date.today()
+        lift = f"unasked {BACKEND}#8: its day, {today}, has come and its text waits for nothing else: lift it"
+        for asks, said in ((False, lift), (True, f"unasked {BACKEND}#8")):
+            self.paused_until(today, text_day=today.isoformat(), text_alone=True, row_asks=asks)
+            with self.subTest(asks=asks):
+                self.assertEqual([said], self.unasked())
 
     def test_a_hand_back_over_the_runner_is_unasked_with_why_until_it_is_answered(self):
         self.put(self.parent / BACKEND / ".claude" / "scripts" / "issue_decisions.py", DECISIONS)
