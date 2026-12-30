@@ -914,8 +914,9 @@ class ListTests(SyncCase):
 
     def with_lander(self, text="print('landed')\n"):
         """A checkout that holds the lander, as the harness's alone does."""
-        root = Path(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        root = Path(scratch.name)
         path = root / ".claude" / "scripts" / sync_pr.COPIES_LANDER
         path.parent.mkdir(parents=True)
         path.write_text(text, encoding="utf-8")
@@ -930,7 +931,9 @@ class ListTests(SyncCase):
         listed = json.loads(self.cli("list")[1])
         self.assertEqual((5, []), (listed["take"]["number"], listed["rest"]))
         self.assertEqual({"number": 20, "head": "chore/target-config-copies", "oid": f"{20:040x}"}, listed["copies"])
-        for over in ({"isCrossRepository": True}, {"baseRefName": "dev"}, {"body": "no footer\n"}):
+        self.gh.prs = [self.copies(body="no footer\n")]
+        self.assertEqual(20, json.loads(self.cli("list")[1])["copies"]["number"], "the lander says why it refuses it")
+        for over in ({"isCrossRepository": True}, {"baseRefName": "dev"}):
             with self.subTest(over=over):
                 self.gh.prs = [self.copies(**over)]
                 self.assertIsNone(json.loads(self.cli("list")[1])["copies"])
