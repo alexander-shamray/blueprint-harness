@@ -11,6 +11,7 @@ import tempfile
 import threading
 import time
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
@@ -214,6 +215,14 @@ class WhoseTests(TakeCase):
         one = ml.container(*listed("x", 0, labels=labels))
         self.assertEqual(("container:x", ""), (one.group, one.service))
 
+    def test_a_service_that_is_no_plain_name_is_not_kept(self):
+        for service in ("a\r\nX: y", "a\n", "a b", "a&path=/etc", "a/../b", "..", "-a", "é", ""):
+            with self.subTest(service):
+                self.assertEqual("", ml.container(*listed("x", 0, labels=compose("ci-runner", service))).service)
+        for service in ("shop", "Shop_2.a-b", "7"):
+            with self.subTest(service):
+                self.assertEqual(service, ml.container(*listed("x", 0, labels=compose("ci-runner", service))).service)
+
     def test_a_build_is_the_one_clients_or_the_one_runners_and_else_nobodys(self):
         self.made.jobs = {"shop": job("fix/a")}
         self.made.processes.update({20: ("docker-buildx.exe", 0.0), 21: ("docker-buildx.exe", 0.0)})
@@ -328,6 +337,31 @@ class AnswerTests(unittest.TestCase):
             ask.call_args[0][0])
         with mock.patch.object(engine, "ask", return_value=(404, b"{}")):
             self.assertIsNone(engine.job(one))
+
+    def test_the_path_of_an_event_file_is_percent_encoded(self):
+        engine, one = ml.Engine(), ml.container(*runner("shop", 0))
+        for service, sent in (("a\r\nX: y", "a%0D%0AX%3A%20y"), ("a b", "a%20b"), ("a&b=c", "a%26b%3Dc")):
+            with self.subTest(service), mock.patch.object(engine, "ask", return_value=(404, b"{}")) as ask:
+                engine.job(replace(one, service=service))
+                self.assertEqual(
+                    f"/containers/shop/archive?path=/var/lib/ci-runner/{sent}/_temp/_github_workflow/event.json",
+                    ask.call_args[0][0])
+
+    def test_a_path_with_a_control_character_or_a_space_is_not_sent(self):
+        for path in ("/a\r\nX: y", "/a\nb", "/a b", "/a\tb", "/a\0", "/a\x7f"):
+            with self.subTest(path), mock.patch("builtins.open", side_effect=AssertionError("sent")) as opened:
+                with self.assertRaises(ValueError):
+                    ml.Engine().ask(path)
+                opened.assert_not_called()
+
+    def test_a_plain_path_is_sent_as_it_is(self):
+        pipe = mock.MagicMock()
+        pipe.__enter__.return_value = pipe
+        pipe.read.side_effect = [b"HTTP/1.0 200 OK\r\n\r\n{}", b""]
+        with mock.patch("builtins.open", return_value=pipe):
+            self.assertEqual((200, b"{}"), ml.Engine().ask("/containers/a/archive?path=/b%20c&d=e"))
+        order = pipe.write.call_args[0][0]
+        self.assertEqual(b"GET /containers/a/archive?path=/b%20c&d=e HTTP/1.0", order.split(b"\r\n")[0])
 
     def test_the_ports_a_container_is_connected_to_are_the_remote_ones_of_live_connections(self):
         shown = (b"  sl  local_address rem_address   st tx_queue\r\n"
