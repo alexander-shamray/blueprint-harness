@@ -2626,10 +2626,11 @@ ends: the lander is the harness's own `copies_land.py`, beside its other scripts
 which no sync carries. There it merges the pull request that refreshes the copies of the
 targets' configs, on the proof `docs/commands/dispatch.md`, *The copies of the
 targets' configs*, lists, which the owner chose on 2026-12-30 in place of a
-review. It writes three things: that merge, by rebase, bound to the proved head
+review. It writes four things: that merge, by rebase, bound to the proved head
 and with no `--admin`; GitHub's own rebase of that branch, once, where the
-merge-time guard asks for it, after which all is proved again; and what
-`pr-checks.sh --rerun` writes, above. The grant is the settings' own, so any
+merge-time guard asks for it, after which all is proved again; the start of that
+guard's workflow, by `main-red-guard.sh`; and what `pr-checks.sh --rerun`
+writes, above. The grant is the settings' own, so any
 session may run it, a night's executor included. Residual: whoever can merge a
 change to a public target's config has it copied here unread, which the suites
 and `load_config` judge, as they did a copy a person merged.
