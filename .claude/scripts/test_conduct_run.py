@@ -1836,6 +1836,108 @@ print(json.dumps({"is_error": False, "result": prompt}))
 
 
 @unittest.skipUnless(os.name == "nt", "the conductor's processes are Windows'")
+class ARedMainsNextTry(Runs):
+    """main-red-retry.yml started for a try that is due in a private target, once."""
+
+    TRY = "#7 try 1 of 3 after attempt 2 of run 41"
+
+    def setUp(self):
+        super().setUp()
+        self.private, self.asked, self.sent, self.refused = {BACKEND: "true", ADMIN: "true"}, [], [], None
+        self.answer_due = (0, f"due: {self.TRY}\n", "")
+        for name, value in (("_gh", self.gh), ("_child", self.child), ("git_bash", lambda: "/bin/bash")):
+            patch = mock.patch.object(cr, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.start(6, "--repos", f"{BACKEND},{ADMIN}")
+
+    def red(self, **more):
+        self.issue(BACKEND, 7, title="main is red: ci", **more)
+        cb.survey(self.run_dir)
+
+    def gh(self, repo, *argv):
+        if argv == ("api", f"repos/{repo.slug}", "--jq", ".private"):
+            return self.private[repo.name] + "\n"
+        self.assertEqual(("workflow", "run", "main-red-retry.yml", "--repo", repo.slug, "--ref", "main"), argv)
+        if self.refused:
+            raise cr.Refusal(self.refused)
+        self.sent.append(repo.name)
+        return ""
+
+    def child(self, argv, cwd):
+        self.asked.append(argv[-2:])
+        return self.answer_due
+
+    def passed(self):
+        cr.retry_reds(self.run_dir)
+        return self.sent
+
+    def log(self):
+        return (self.run_dir / "listener.log").read_text(encoding="utf-8")
+
+    def test_a_due_try_starts_the_workflow_once_and_the_next_one_again(self):
+        self.red()
+        self.assertEqual([BACKEND], self.passed())
+        self.assertEqual([[f"o/{BACKEND}", cr.RETRY_SCRIPT.as_posix()]], self.asked)
+        self.assertIn(f"retry {BACKEND}: dispatched main-red-retry.yml: {self.TRY}", self.log())
+        self.assertEqual([BACKEND], self.passed(), "the same try is not started again")
+        self.answer_due = (0, "#7: try 2 of 3 is not due yet\n", "")
+        self.assertEqual([BACKEND], self.passed())
+        self.answer_due = (0, "due: #7 try 2 of 3 after attempt 3 of run 41\n", "")
+        self.assertEqual([BACKEND, BACKEND], self.passed())
+
+    def test_nothing_due_starts_nothing(self):
+        self.red()
+        for said in ("#7: try 1 of 3 is not due yet", "#7: no try left", "#7: closed since it was listed"):
+            with self.subTest(said):
+                self.answer_due = (0, said + "\n", "")
+                self.assertEqual([], self.passed())
+
+    def test_only_an_open_red_main_in_a_private_target_is_asked_about(self):
+        self.issue(BACKEND, 8)
+        self.red(is_open=False)
+        self.assertEqual([], self.passed())
+        self.private[BACKEND] = "false"
+        self.red()
+        self.assertEqual([], self.passed())
+        self.assertEqual([], self.asked)
+
+    def test_a_target_that_fails_is_logged_and_holds_back_no_other(self):
+        self.issue(ADMIN, 9, title="main is red")
+        self.red()
+        self.refused = "no workflow_dispatch trigger"
+        self.assertEqual([], self.passed())
+        self.assertIn(f"retry {ADMIN}: no workflow_dispatch trigger", self.log())
+        self.refused = None
+        self.assertEqual({BACKEND, ADMIN}, set(self.passed()), "neither was kept as started")
+        self.answer_due = (1, "", "::error::#7 could not be read")
+        self.assertEqual(2, len(self.passed()))
+        self.assertIn(f"retry {BACKEND}: retry.sh --due in o/{BACKEND} exited 1", self.log())
+
+    def looks(self, limited):
+        """What one pass of the listener asked `retry_reds` for."""
+        looks = []
+        self.meanwhile = lambda: self.main("stop", "--run", self.run_name)
+        with mock.patch.object(cr, "_stale", lambda directory: []), \
+                mock.patch.object(cr, "sync_due", lambda directory: None), \
+                mock.patch.object(gh_limit, "held", lambda: limited), \
+                mock.patch.object(cr, "retry_reds", looks.append):
+            self.assertEqual((0, "ended listen: the run is stopped or closed"), self.helper("listen"))
+        return looks
+
+    def test_a_pass_of_the_listener_looks_once_and_goes_on(self):
+        self.assertEqual([self.run_dir], self.looks(limited=None))
+
+    def test_a_pass_under_githubs_limit_does_not_look(self):
+        self.assertEqual([], self.looks(limited="90 % used"))
+
+    def test_the_line_runs_the_script_with_the_repository_and_due(self):
+        with mock.patch.object(cr, "RETRY_SCRIPT", self.parent / "retry.sh"), \
+                mock.patch.object(cr, "_child", db._child), mock.patch.object(cr, "git_bash", db.git_bash):
+            self.put(self.parent / "retry.sh", 'echo "due: $GH_REPO $*"\n')
+            self.assertEqual([f"o/{BACKEND} --due"], cr._tries_due(cb.repositories([BACKEND])[0]))
+
+
 class ARealChild(Runs):
     def test_a_started_session_is_watched_to_its_end_and_its_night_read(self):
         session = self.put(self.parent / "session.py", SESSION)
