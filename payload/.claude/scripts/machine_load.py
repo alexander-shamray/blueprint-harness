@@ -321,15 +321,18 @@ def _shared(used, whole, counted):
     return {key: value * factor for key, value in used.items()}, max(0.0, whole - total * factor)
 
 
-def _runner_of(group, runners, kept, homes, engine):
+def _runner_of(group, runners, jobs, kept, homes, engine):
     """The runner whose job started a group, by the directory it mounts or a connection held to a port of it."""
     key = group[0].group
     for name, one in runners.items():
         if any(at == homes[name] or at.startswith(f"{homes[name]}/") for each in group for at in each.places):
             return name
-    # The runner may be gone, or its job over, while what the job started is still up.
-    if kept["runners"].get(key) in runners:
-        return kept["runners"][key]
+    # The runner may be gone, or on its next job, while what the job started is still up.
+    on = {name: "{repo}:{branch}:{pr}".format(**jobs[name]) for name in runners}
+    was = kept["runners"].get(key)
+    for name, job in on.items():
+        if was == f"{name}:{job}":
+            return name
     ports = frozenset().union(*(each.ports for each in group))
     if any(at[1:2] == ":" for each in group for at in each.places) or not ports or kept["tries"].get(key, 0) >= TRIES:
         return None
@@ -338,7 +341,7 @@ def _runner_of(group, runners, kept, homes, engine):
         if name not in kept["remotes"]:
             kept["remotes"][name] = engine.remotes(one)
         if ports & kept["remotes"][name]:
-            kept["runners"][key] = name
+            kept["runners"][key] = f"{name}:{on[name]}"
             return name
     return None
 
@@ -435,7 +438,7 @@ def _works(was, now, containers, table, whole, seen, source):
     for key, group in groups.items():
         pids = {pid for one in group for port in one.ports for pid in clients.get(port, ())
                 if pid in table and not DOCKER.match(table[pid].name) and not table[pid].name.lower().startswith("wsl")}
-        runner = None if pids else _runner_of(group, busy, seen, homes, source.engine)
+        runner = None if pids else _runner_of(group, busy, jobs, seen, homes, source.engine)
         threads, memory = sum(given[one.id] for one in group), sum(one.memory for one in group)
         if runner:
             found[runner]["threads"] += threads
