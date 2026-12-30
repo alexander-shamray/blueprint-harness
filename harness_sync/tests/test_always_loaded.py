@@ -170,8 +170,8 @@ class BudgetTests(unittest.TestCase):
         self.assertEqual(loaded_bytes(crlf, self.tmp), loaded_bytes(lf, self.tmp))
 
     def test_agent_rules_is_managed(self) -> None:
-        """The configs this repository holds, the copies of the targets' and its own; a config a target already
-        keeps in its own tree is not read here."""
+        """The configs this repository holds, the copies of the targets' and its own; a private target's sync leg
+        runs this over the config the target has."""
         for config in config_paths(self):
             data = json.loads(config.read_text(encoding="utf-8"))
             for kind in ("exclude", "local"):
