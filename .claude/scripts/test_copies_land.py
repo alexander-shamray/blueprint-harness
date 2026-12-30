@@ -106,17 +106,25 @@ class Lands(unittest.TestCase):
         for run in (EARLIER, "20270101-000000", "../x", ""):
             with self.subTest(run=run):
                 self.held(3, "is not the night open here", run)
-        self.put(f"artifacts/dispatch/{EARLIER}/report.md", "x")
-        self.put(f"artifacts/dispatch/{NIGHT}/report.md", "x")
-        self.held(3, "is not the night open here")
+        self.put(f"artifacts/dispatch/{NIGHT}/result.json", "{}")
+        for run in (EARLIER, NIGHT):
+            with self.subTest(ended=run):
+                self.held(3, "is not the night open here", run)
         self.assertEqual(([], []), (self.order, self.writes))
 
+    def test_a_resumed_night_that_has_reported_once_still_lands_it(self):
+        # It writes report.md over the first, and only its result says that it ended.
+        self.put(f"artifacts/dispatch/{NIGHT}/report.md", "x")
+        self.assertEqual(0, self.land()[0])
+
     def test_a_dependabot_night_is_not_one(self):
-        self.night(NIGHT, kind="deps")
-        self.held(3, "is not the night open here")
+        self.night("20261230-020000", kind="deps")
+        self.assertEqual(0, self.land()[0], "one beside it takes nothing from the night")
+        self.writes.clear()
+        self.held(3, "is not the night open here", "20261230-020000")
 
     def test_a_night_that_ends_or_is_stopped_while_the_gates_run_merges_nothing(self):
-        for name, text in (("STOP", "the owner stopped the night"), ("report.md", "is not the night open here")):
+        for name, text in (("STOP", "the owner stopped the night"), ("result.json", "is not the night open here")):
             path = f"artifacts/dispatch/{NIGHT}/{name}"
             looks = iter([lambda: None, lambda: self.put(path, "x")])
 
@@ -208,7 +216,8 @@ class Lands(unittest.TestCase):
         self.assertEqual((3, True), (code, "policy" in line), line)
 
     def test_a_read_that_fails_waits(self):
-        for error in (SyncError("no network"), sync_pr.Refusal("no network"), json.JSONDecodeError("bad", "", 0)):
+        lost = [refusal("no network") for refusal in (SyncError, sync_pr.Refusal, dispatch_run.Refusal)]
+        for error in (*lost, json.JSONDecodeError("bad", "", 0)):
             with self.subTest(error=type(error).__name__), mock.patch.object(copies_land, "judge", side_effect=error):
                 self.held(3, "")
 

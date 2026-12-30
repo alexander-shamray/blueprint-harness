@@ -52,12 +52,14 @@ def _gate(script, *args):
 
 
 def _open_night(run):
-    """Hold the merge to the night this checkout has open, by the reading `dispatch_board.py start` resumes one by: the
-    owner gave it to a night, and the settings let any session run this."""
-    tasks = ROOT.parent / json.loads((ROOT / ".harness/config.json").read_text(encoding="utf-8"))["task_list"]
-    if dispatch_run.open_run(ROOT, tasks)[0] != run:
+    """Hold the merge to the night open in this checkout, since the owner gave it to a night and the settings let any
+    session run this: the newest one, with no result yet, which it writes last and `start` removes on a resume."""
+    nights = [path for path in (ROOT / "artifacts" / "dispatch").glob("*") if dispatch_run.RUN_NAME.fullmatch(path.name)
+              and (path / "state.json").is_file() and dispatch_run.load_state(path).get("kind") != "deps"]
+    newest = max(nights, key=lambda path: path.name, default=None)
+    if newest is None or newest.name != run or (newest / dispatch_run.NIGHT_RESULT).exists():
         raise Waits(f"{run} is not the night open here, and only a night lands this")
-    if (dispatch_run.run_dir(ROOT, run) / "STOP").exists():
+    if (newest / "STOP").exists():
         raise Waits(f"the owner stopped the night {run}")
 
 

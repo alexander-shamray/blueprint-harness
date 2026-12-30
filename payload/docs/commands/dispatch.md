@@ -2342,8 +2342,9 @@ checks, which can take an hour:
 
 It takes the night's own name and merges for no other caller: the settings allow
 `sync_pr.py` to every session, and the owner gave this merge to a night. The run
-named must be the one `start` would resume here, with no stop file, at the start
-and again just before the merge (the owner's word of 2026-12-30, after
+named must be the newest here, with no stop file and no `result.json`, which a
+night writes last and `start` removes on a resume, at the start and again just
+before the merge (the owner's word of 2026-12-30, after
 blueprint-harness#1816 had left it open to any session).
 
 A commit's author is text anyone who can push may write, so the third test is
