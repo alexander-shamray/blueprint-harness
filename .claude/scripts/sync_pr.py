@@ -25,6 +25,11 @@ SYNC_HEAD = re.compile(r"chore/harness-sync-[0-9a-f]{7}")
 FOOTER = "Opened by the blueprint-harness sync workflow"
 FOOTER_LINE = re.compile(re.escape(FOOTER) + r"(?:, in run https://\S+)?\.")
 
+# harness_sync/copies.py opens a pull request from this branch, in the one repository whose checkout holds this script
+# beside the others; no sync carries it.
+COPIES_HEAD = re.compile(r"chore/target-config-copies")
+COPIES_LANDER = "copies_land.py"
+
 OID = re.compile(r"[0-9a-f]{40}")
 HASH = re.compile(r"[0-9a-f]{64}")
 MANIFEST = ".harness/manifest.json"
@@ -161,6 +166,14 @@ def is_sync_body(body):
 
 def sync_rows():
     """Open same-repository pull requests into main from a sync branch with the sync footer, oldest first."""
+    return _synced(_open_pulls())
+
+
+def _synced(raw):
+    return [row for row in _rows(raw, SYNC_HEAD) if is_sync_body(row.pop("body"))]
+
+
+def _open_pulls():
     raw = read_json([
         "gh",
         "pr",
@@ -178,6 +191,11 @@ def sync_rows():
     if len(raw) >= int(LIST_LIMIT):
         # A list cut at its limit drops the oldest, and a sync dropped from it would be refused as no sync at all.
         raise Refusal(f"gh pr list returned {len(raw)} open pull requests, its --limit {LIST_LIMIT}, so it may be cut")
+    return raw
+
+
+def _rows(raw, heads):
+    """The same-repository pull requests into main from a branch `heads` matches, oldest first, each with its body."""
     rows = []
     for pr in raw:
         if not isinstance(pr, dict):
@@ -185,9 +203,8 @@ def sync_rows():
         number, head, oid, body = (pr.get(k) for k in ("number", "headRefName", "headRefOid", "body"))
         if (isinstance(number, int) and not isinstance(number, bool) and isinstance(head, str)
                 and isinstance(oid, str) and isinstance(body, str) and pr.get("isCrossRepository") is False
-                and pr.get("baseRefName") == "main" and SYNC_HEAD.fullmatch(head) and OID.fullmatch(oid)
-                and is_sync_body(body)):
-            rows.append({"number": number, "head": head, "oid": oid})
+                and pr.get("baseRefName") == "main" and heads.fullmatch(head) and OID.fullmatch(oid)):
+            rows.append({"number": number, "head": head, "oid": oid, "body": body})
     return sorted(rows, key=lambda r: r["number"])
 
 
@@ -844,6 +861,18 @@ def required_checks(number, pin):
     return missing, json.dumps(report)
 
 
+def copies_lander():
+    return ROOT / ".claude" / "scripts" / COPIES_LANDER
+
+
+def land_copies():
+    """The exit of the harness's own lander, which proves the pull request `list` names under `copies` and merges it."""
+    if not copies_lander().is_file():
+        print("no copies are kept here")
+        return 0
+    return subprocess.run([sys.executable, str(copies_lander())], cwd=ROOT, check=False).returncode
+
+
 def _number(text):
     if not re.fullmatch(r"[1-9][0-9]{0,8}", text):
         raise argparse.ArgumentTypeError(f"{text!r} is not a pull request number")
@@ -868,6 +897,7 @@ def _parser():
     review.add_argument("out")
     review.add_argument("--head", type=_oid)
     sub.add_parser("local-suites")
+    sub.add_parser("land-copies")
     suites = sub.add_parser("run-local-suites")
     suites.add_argument("number", type=_number)
     suites.add_argument("--head", type=_oid, required=True)
@@ -881,8 +911,14 @@ def main(argv=None):
     args = _parser().parse_args(argv)  # a bad argument exits 2 with nothing read
     try:
         if args.command == "list":
-            rows = sync_rows()
-            print(json.dumps({"take": rows[-1] if rows else None, "rest": rows[:-1]}))
+            raw = _open_pulls()
+            rows = _synced(raw)
+            listed = {"take": rows[-1] if rows else None, "rest": rows[:-1]}
+            if copies_lander().is_file():
+                # Whatever its description says: the lander judges that, and a night can then report one it refuses.
+                copies = [{k: row[k] for k in ("number", "head", "oid")} for row in _rows(raw, COPIES_HEAD)]
+                listed["copies"] = copies[0] if copies else None
+            print(json.dumps(listed))
         elif args.command == "verify":
             failures, commit = verify(args.number, args.head)
             if failures:
@@ -905,6 +941,8 @@ def main(argv=None):
             print(args.out)
         elif args.command == "run-local-suites":
             return run_local_suites(args.number, args.head)
+        elif args.command == "land-copies":
+            return land_copies()
         elif args.command == "required-checks":
             missing, report = required_checks(args.number, args.head)
             print(report)

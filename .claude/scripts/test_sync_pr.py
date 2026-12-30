@@ -909,6 +909,45 @@ class ListTests(SyncCase):
         self.gh.prs = []
         self.assertEqual({"take": None, "rest": []}, json.loads(self.cli("list")[1]))
 
+    def copies(self, **over):
+        return self.row(20, headRefName="chore/target-config-copies", **over)
+
+    def with_lander(self, text="print('landed')\n"):
+        """A checkout that holds the lander, as the harness's alone does."""
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        root = Path(scratch.name)
+        path = root / ".claude" / "scripts" / sync_pr.COPIES_LANDER
+        path.parent.mkdir(parents=True)
+        path.write_text(text, encoding="utf-8")
+        patch = mock.patch.object(sync_pr, "ROOT", root)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_the_copies_pull_request_is_listed_where_the_lander_is_and_never_as_a_sync(self):
+        self.gh.prs = [self.row(5), self.copies()]
+        self.assertNotIn("copies", json.loads(self.cli("list")[1]))
+        self.with_lander()
+        listed = json.loads(self.cli("list")[1])
+        self.assertEqual((5, []), (listed["take"]["number"], listed["rest"]))
+        self.assertEqual({"number": 20, "head": "chore/target-config-copies", "oid": f"{20:040x}"}, listed["copies"])
+        self.gh.prs = [self.copies(body="no footer\n")]
+        self.assertEqual(20, json.loads(self.cli("list")[1])["copies"]["number"], "the lander says why it refuses it")
+        for over in ({"isCrossRepository": True}, {"baseRefName": "dev"}):
+            with self.subTest(over=over):
+                self.gh.prs = [self.copies(**over)]
+                self.assertIsNone(json.loads(self.cli("list")[1])["copies"])
+
+    def test_land_copies_does_nothing_without_the_lander_and_takes_no_argument(self):
+        self.assertEqual((0, "no copies are kept here\n", ""), self.cli("land-copies"))
+        self.assertEqual(2, self.cli("land-copies", "7")[0])
+        self.assertEqual([], self.gh.calls)
+
+    def test_land_copies_exits_as_the_lander_does(self):
+        for code in (0, 1, 3):
+            self.with_lander(f"raise SystemExit({code})\n")
+            self.assertEqual(code, self.cli("land-copies")[0])
+
     def test_list_accepts_both_footer_shapes_only(self):
         cases = (
             (f"x\n\n{sync_pr.FOOTER}.\n", True),

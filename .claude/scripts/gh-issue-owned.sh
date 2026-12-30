@@ -25,6 +25,7 @@ BOT="app/github-actions"
 # that in every target; `main-red-open.sh`'s red-main titles are admitted by its own rule below. Read before adding.
 ADMITTED=(
   "A sync run failed, so a target may be behind the payload"
+  "A copy under targets/ is stale, though every sync passed"
   "drift pin is behind blueprint-backend's main"
   "Action pins are behind their newest release"
   "The harness suite's slices are out of balance"
