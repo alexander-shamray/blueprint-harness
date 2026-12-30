@@ -168,9 +168,9 @@ const HOT = "горячо", LEVELS = ["", "wait", "bad"], CHIPS = { cpu: "ЦП",
 const LACKS = { temp: "температура", use: "загрузка", memory: "память", power: "мощность", clock: "частота" };
 // A server started before the page was changed sends two bounds, and the second is the one.
 const boundOf = (limits, name) => [limits[name]].flat().at(-1), heated = ({ limits, ...heat }, name) => heat[name].temp >= boundOf(limits, name) ? "wait" : "";
-// The heaviest task stands at the end of the line in sight, and what no task holds right under it.
+// The heaviest task stands at the end of the line in sight, and what no task holds right under it, a line for each part.
 function machineCard(read, heat, { heavy, rest }) {
-  const beside = said => { const [line, ...others] = said.filter(Boolean); if (!heavy) return [line, rest, ...others]; const first = el("span"); first.append(...line ? [line, "; "] : [], heavy); return [first, rest, ...others]; };
+  const beside = said => { const [line, ...others] = said.filter(Boolean); if (!heavy) return [line, ...rest, ...others]; const first = el("span"); first.append(...line ? [line, "; "] : [], heavy); return [first, ...rest, ...others]; };
   const own = loadOf(read); if (!heat) return resource({ ...own, said: beside(own.said) });
   const { cpu, gpu, limits } = heat, late = aged(read?.at), fresh = !!read && !read.why && !late, use = fresh ? read.use : null, state = own.level || "", age = aged(heat.at);
   const known = Object.keys(CHIPS).filter(name => heat[name].temp != null), near = name => heat[name].temp / boundOf(limits, name), rank = level => LEVELS.indexOf(level);

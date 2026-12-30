@@ -49,6 +49,10 @@ def amounts(value, *names):
     return dict(zip(names, found)) if whole else None
 
 
+def listed(value, name):
+    return value[name] if isinstance(value.get(name), list) else []
+
+
 def awaited(reason, repo, pr):
     """The issue a sync's hand-back waits for: the first its reason names that is no pull request, its own included."""
     return next((m[2] for m in NAMED.finditer(reason) if not m[1] and m[2] not in (f"#{pr}", f"{repo}#{pr}")), None)
@@ -451,14 +455,29 @@ class Nights:
         found, age = amounts(read, "threads", "of", "memory", "spent"), age_of(read.get("at"))
         if not found or not found["of"] or age is None or age > LOAD_OLD:
             return None
-        heavy, programs = (read[name] if isinstance(read.get(name), list) else [] for name in ("heavy", "programs"))
+        heavy, programs, claims = (listed(read, name) for name in ("heavy", "programs", "claims"))
+        parts = read.get("parts") if isinstance(read.get("parts"), dict) else {}
+        shares = {part: amounts(parts.get(part), "threads", "memory") for part in ("own", "containers", "checks")}
+        machine = amounts(read.get("machine"), "busy", "docker", "docker_memory")
+        if machine:
+            # None of an older runner, whose reading names Docker's share alone.
+            works = read["machine"].get("works")
+            machine["works"] = [
+                {
+                    **{name: cut(str(one.get(name) or "")) for name in ("key", "kind", "name", "branch")},
+                    "pr": count(one.get("pr")) or None,
+                    **known} for one in works if (known := amounts(one, "threads", "memory"))] \
+                if isinstance(works, list) else None
         return {
             **found,
             "at": read["at"],
             "heavy": [why for why in ("threads", "memory") if why in heavy],
             "programs": [{"name": cut(str(one.get("name"))), **known} for one in programs
                          if (known := amounts(one, "threads", "memory"))],
-            "machine": amounts(read.get("machine"), "busy", "docker", "docker_memory")}
+            # None of an older runner and of one that Docker told nothing: the figure is the executor's alone.
+            "parts": shares if all(shares.values()) else None,
+            "claims": [cut(str(key)) for key in claims],
+            "machine": machine}
 
     @staticmethod
     def _graded(entry, issues):

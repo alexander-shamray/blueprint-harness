@@ -99,19 +99,35 @@ function waitedWords(w) {
   if (!w?.all) return [];
   const box = el("div", "waited"); box.append(waitedSaid(w), ...linesOf(w.near.map(t => ({ ...t, name: t.id })), "waited")); return [box];
 }
-// What a task takes of the machine, as its runner read it: the threads it kept busy over the last minute, and its memory. A
-// tenth of the threads is little. A heavy task is at work as any other, so its mark is a word and no warning.
+// What a task takes of the machine, as its runner read it: its share of the whole processor over the last minute, with its
+// containers and its pull request's checks on this laptop, and its memory. One read without them shows its threads. A tenth of
+// the processor is little. A heavy task is at work as any other, so its mark is a word and no warning.
 const inGigabytes = bytes => `${gigabytes(bytes)}\u00a0ГБ`, rounded = n => n >= 1 ? Math.round(n) : Math.round(n * 10) / 10;
 const threads = n => `${number(rounded(n))}\u00a0${Number.isInteger(rounded(n)) ? plural(rounded(n), "поток", "потока", "потоков") : "потока"}`;
+const percent = (n, of) => `${number(rounded(100 * n / of))}\u00a0%`;
+const SHARES = { own: "Свои процессы", containers: "Контейнеры и сборки образов", checks: "Проверки её PR на этом ноутбуке" };
 function takenOf(load) {
   if (!load) return [];
   const heavy = load.heavy.length > 0, line = el("span", `load ${!heavy && load.threads < load.of / 10 ? "dim" : ""}`), bar = el("span", "fill"), part = el("span");
   part.style.width = `${Math.min(100, 100 * load.threads / load.of).toFixed(1)}%`; bar.append(part); bar.ariaHidden = "true";
-  line.append(bar, el("span", "", `${number(rounded(load.threads))} из ${load.of} потоков · ${inGigabytes(load.memory)}`), ...heavy ? [el("b", "", "тяжёлая")] : []);
-  line.title = ["Сколько потоков процессора задача занимала за последнюю минуту, с программами, которые уже закончились, и сколько памяти занимает сейчас",
-    load.programs.length && `Больше всего: ${load.programs.map(p => `${p.name} ${threads(p.threads)}, ${inGigabytes(p.memory)}`).join("; ")}`,
-    `Время процессора с начала: ${lasting(Math.round(load.spent / 60))}`, heavy && "Тяжёлая: уже минуту занимает больше трети потоков или больше 8 ГБ памяти"].filter(Boolean).join("\n");
+  line.append(bar, el("span", "", load.parts ? `${percent(load.threads, load.of)} процессора · ${inGigabytes(load.memory)}` : `${number(rounded(load.threads))} из ${load.of} потоков · ${inGigabytes(load.memory)} · только агент`), ...heavy ? [el("b", "", "тяжёлая")] : []);
+  line.title = [...load.parts ? ["Какую долю всего процессора задача занимала за последнюю минуту, с программами, которые уже закончились, и сколько памяти занимает сейчас. Все задачи и то, что вне задач, вместе дают загрузку ноутбука",
+    ...Object.entries(SHARES).map(([part, name]) => `${name}: ${percent(load.parts[part].threads, load.of)}, ${threads(load.parts[part].threads)}, ${inGigabytes(load.parts[part].memory)}`)]
+    : ["Сколько потоков процессора занимал за последнюю минуту сам агент, с программами, которые уже закончились, и сколько памяти занимает сейчас. Контейнеры задачи и проверки её PR сюда не входят"],
+    load.programs.length && `Больше всего${load.parts ? " из своих" : ""}: ${load.programs.map(p => `${p.name} ${threads(p.threads)}, ${inGigabytes(p.memory)}`).join("; ")}`,
+    `Время процессора${load.parts ? " у своих процессов" : ""} с начала: ${lasting(Math.round(load.spent / 60))}`, heavy && "Тяжёлая: уже минуту занимает больше трети потоков или больше 8 ГБ памяти"].filter(Boolean).join("\n");
   return [line];
+}
+// What the machine does for no task, named by what does it. A check goes on the page under its runner and what it checks.
+const WORKS = { runner: w => `раннер ${w.name}${w.pr ? `, PR #${w.pr}` : w.branch ? `, ветка ${w.branch}` : " без задания"}`, containers: w => `контейнеры ${w.name}`, builds: () => "сборка образов",
+  distribution: () => "программы в WSL", docker: () => "сам Docker", antivirus: () => "антивирус", system: () => "система" };
+// The rest of the machine's load past the tasks' own, a line each. The figures are of several minutes that end some seconds
+// apart, so the named are held to the rest: with the tasks they come to the machine's load. Under half a percent has no line.
+function restOf({ of, machine: { busy, works } }, read) {
+  const claimed = new Set(read.flatMap(g => g.load.claims)), none = Math.max(0, busy - read.reduce((sum, g) => sum + g.load.threads, 0));
+  const free = works.filter(w => WORKS[w.kind] && !claimed.has(w.key) && w.threads > 0), all = free.reduce((sum, w) => sum + w.threads, 0), fit = all > none ? none / all : 1;
+  const named = free.map(w => ({ said: WORKS[w.kind](w), threads: w.threads * fit, memory: w.memory })).filter(w => w.threads >= of / 200).sort((a, b) => b.threads - a.threads);
+  const other = none - named.reduce((sum, w) => sum + w.threads, 0); return { none, named: other >= of / 200 ? [...named, { said: "остальное, не разделить", threads: other }] : named };
 }
 // The tasks at work, the heaviest of the heavy ones, and what the machine does for none of them, by the newest reading. Those
 // with no figure yet are in the rest, which then says so.
@@ -119,12 +135,15 @@ function loadLines(nights) {
   const live = nights.flatMap(n => n.groups.filter(g => g.status === "running" && !g.at).map(g => ({ ...g, ids: tasksOf(n, g) }))), read = live.filter(g => g.load);
   // By the bound each is past: 8 GB weigh as a third of the threads.
   const share = ({ load }) => Math.max(load.threads / load.of, load.heavy.includes("memory") ? load.memory / 2 ** 33 / 3 : 0), [most] = read.filter(g => g.load.heavy.length).sort((a, b) => share(b) - share(a));
-  const lines = { heavy: null, rest: null }, line = (text, title) => { const e = el("span", "", text); e.title = title; return e; };
-  if (most) lines.heavy = line(`больше всех: ${most.ids.map(id => id.slice(id.indexOf("#"))).join(", ")}, ${comma(threads(most.load.threads), most.load.heavy.includes("memory") && inGigabytes(most.load.memory))}`, `${most.ids.join(", ")}: ${most.title}`);
-  const newest = read.map(g => g.load).filter(l => l.machine).sort((a, b) => new Date(b.at) - new Date(a.at))[0]?.machine;
-  if (newest) { const { busy, docker, docker_memory: memory } = newest, none = Math.max(docker, busy - read.reduce((sum, g) => sum + g.load.threads, 0));
-    lines.rest = line(comma(`вне задач: ${threads(none)}`, `из них Docker ${number(rounded(docker))} и ${inGigabytes(memory)}`, live.length > read.length && `с задачами без замера: ${live.length - read.length}`),
-      "Что занято не задачами. Контейнеры, которые запустила задача, работают внутри машины Docker, и по задачам их не разделить"); }
+  const lines = { heavy: null, rest: [] }, line = (text, title) => { const e = el("span", "", text); e.title = title; return e; };
+  if (most) lines.heavy = line(`больше всех: ${most.ids.map(id => id.slice(id.indexOf("#"))).join(", ")}, ${comma(most.load.parts ? percent(most.load.threads, most.load.of) : threads(most.load.threads), most.load.heavy.includes("memory") && inGigabytes(most.load.memory))}`, `${most.ids.join(", ")}: ${most.title}`);
+  const newest = read.map(g => g.load).filter(l => l.machine).sort((a, b) => new Date(b.at) - new Date(a.at))[0], unread = live.length > read.length && `с задачами без замера: ${live.length - read.length}`;
+  if (newest?.machine.works) { const { none, named } = restOf(newest, read), share = n => `${percent(n, newest.of)}, ${threads(n)}`;
+    lines.rest = [line(comma(`вне задач: ${share(none)}`, unread), "Что занято не задачами. Вместе с задачами это вся загрузка ноутбука, строки ниже говорят, чем именно"),
+      ...named.map(w => line(`${w.said}: ${comma(share(w.threads), w.memory && inGigabytes(w.memory))}`, "Входит в то, что вне задач"))];
+  } else if (newest) { const { busy, docker, docker_memory: memory } = newest.machine, none = Math.max(docker, busy - read.reduce((sum, g) => sum + g.load.threads, 0));
+    lines.rest = [line(comma(`вне задач: ${threads(none)}`, `из них Docker ${number(rounded(docker))} и ${inGigabytes(memory)}`, unread),
+      "Что занято не задачами. Контейнеры, которые запустила задача, работают внутри машины Docker, и по задачам их не разделить")]; }
   return lines;
 }
 // What the executor of each task in work is at and since when, by the task's id, as the last answer told it. What is not known is left out.
