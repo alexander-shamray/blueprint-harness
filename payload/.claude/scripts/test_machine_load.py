@@ -146,6 +146,16 @@ class WhoseTests(TakeCase):
         self.made.listed = [sql]
         self.assertIn("container:sql", [work["key"] for work in self.reads()["works"]])
 
+    def test_a_container_left_up_is_not_of_the_next_job_of_its_runner(self):
+        self.made.listed, told = [runner("shop", 0), listed("sql", 0, ports=[500])], []
+        first, second = job("fix/a"), job("fix/b", 8)
+        for one, held in ((first, {500}), (first, set()), (second, set()), (second, {500})):
+            self.made.jobs, self.made.connected = {"shop": one}, {"shop": held}
+            self.reads()
+            works = {work["key"]: work for work in self.reads()["works"]}
+            told.append((works[f"runner:shop:{one['branch']}"]["memory"] // GB, "container:sql" in works))
+        self.assertEqual([(2, False), (2, False), (1, True), (2, False)], told)
+
     def test_the_last_who_held_a_container_stand_until_another_does(self):
         self.made.processes.update({11: ("testhost.exe", 0.0), 12: ("testhost.exe", 0.0)})
         self.made.listed, holders = [listed("sql", 0, ports=[500])], []
