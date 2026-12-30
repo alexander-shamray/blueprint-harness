@@ -16,6 +16,7 @@ import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import quote
 
 import hang_watch
 from dispatch_board import _write
@@ -37,6 +38,8 @@ SYSTEM = re.compile(
 PIPES = (r"\\.\pipe\docker_engine", r"\\.\pipe\dockerDesktopLinuxEngine")
 # The Compose project of `tools/ci-runner/` and the directory each of its runners works in, by the service's name.
 RUNNERS, RUNNER_HOME = "ci-runner", "/var/lib/ci-runner/"
+# A label is whatever its image says, and only a plain name is a service's here.
+SERVICE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
 SESSION = re.compile(r"testcontainers-ryuk-([0-9a-f-]{32,36})$")
 # Docker Desktop's name for a drive of Windows, as a container's mount has it.
 DRIVE = re.compile(r"/(?:run/desktop/mnt/host|host_mnt)/([a-z])/")
@@ -152,6 +155,9 @@ class Engine:
 
     def ask(self, path, body=None):
         """(status, body) of an answer; a pipe that is busy is asked again, and one not there is an OSError."""
+        # Nothing stands between this line and the engine, so a break in the path would write a header of its own.
+        if re.search(r"[^!-~]", path):
+            raise ValueError(f"no path of a request: {path!r}")
         given = b"" if body is None else json.dumps(body).encode()
         order = (f"{'GET' if body is None else 'POST'} {path} HTTP/1.0\r\nHost: docker\r\n"
                  f"Content-Type: application/json\r\nContent-Length: {len(given)}\r\n\r\n").encode() + given
@@ -185,7 +191,7 @@ class Engine:
     def job(self, one):
         """What the job a runner is on was started by, None where it is on none: the file is there for a job alone."""
         path = f"{RUNNER_HOME}{one.service}/_temp/_github_workflow/event.json"
-        status, answer = self.ask(f"/containers/{one.id}/archive?path={path}")
+        status, answer = self.ask(f"/containers/{one.id}/archive?path={quote(path)}")
         if status != 200:
             return None
         with tarfile.open(fileobj=io.BytesIO(answer)) as packed:
@@ -232,12 +238,13 @@ def container(one, stats):
     project = labels.get("com.docker.compose.project") if raised else None
     session = labels.get("org.testcontainers.session-id") or labels.get("org.testcontainers.sessionId") or \
         (reaper[1] if reaper else None)
+    service = labels.get("com.docker.compose.service", "") if project == RUNNERS else ""
     memory = stats["memory_stats"]
     return Container(
         one["Id"],
         name,
         f"session:{session}" if session else f"project:{project}" if project else f"container:{one['Id']}",
-        labels.get("com.docker.compose.service", "") if project == RUNNERS else "",
+        service if SERVICE.fullmatch(service) else "",
         tuple(place(each) for each in [raised, *(m.get("Source") for m in one.get("Mounts") or [])] if each),
         frozenset(port["PublicPort"] for port in one.get("Ports") or [] if port.get("PublicPort")),
         one.get("Created") or 0,
