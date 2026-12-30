@@ -1246,10 +1246,14 @@ answer while the night runs, which waited for the owner's word on 2026-12-11
 An issue paused until a day to come does not end the listener by itself: `news`
 prints it, with the day, beside the next thing that does. On its day the
 listener ends once with `due <repo>#<n> paused (its day, <day>, has come: …)`,
-unless a question of the run names it. Where the line says that it may be lifted,
-which only the text of an issue the owner opened can bring, the session reads
-that text: where it says to lift the pause then, it records so by `question add`
-and `question answer --by conductor --unblock paused`, and otherwise asks the
+unless a question of the run still names it: one open, or answered on that day or
+after. An answer given before the day settles the issue until it and no longer:
+on 2026-12-30 twelve issues reached their day unsaid, each named by a question
+answered five days before (#1845). The line says `lift it` where the owner opened
+the issue, its text names the day and nothing beside it, and its row adds no
+condition; a word the helper does not know counts as one. The session reads that
+text and, where it agrees, records the owner's own condition by `question add`
+and `question answer --by conductor --unblock paused`. Any other it asks the
 owner.
 
 A `ready` issue in a repository with no night ahead is a night planned for
@@ -1510,9 +1514,11 @@ hand-back nobody looks at.
 and `status` print `unasked <repo>#<n>` for each issue the last survey classes
 `owner` or `paused`, but for one paused until a day to come (*The survey*), the
 set the interview asks about, that no question of the run names, answered or
-not, but for a stranger's issue, which an answer of any run settles until
-something new happens on it (*The survey*); `wake` prints them before a
-`none:`, `plan:` or `end` line, and none on a stopped run. Without them the rule that such an issue becomes a question
+not, but for a paused one answered before its day, which is said again from that
+day, with `lift it` where the day alone lifts it (*News*), and for a stranger's
+issue, which an answer of any run settles until something new happens on it
+(*The survey*); `wake` prints them before a `none:`, `plan:` or `end` line, and
+none on a stopped run. Without them the rule that such an issue becomes a question
 rested on the session finding it in a survey's listing: a run of 2026-12-10 held eight executors,
 used two, and left four `owner` issues with no question, one a high bug whose
 fix was named and whose prerequisite had merged, while `wake` and `status`

@@ -25,7 +25,18 @@ import dispatch_run as dr
 import gh_limit
 import test_conduct_board
 from test_awake import HOLD, RELEASE, FakeKernel32
-from test_conduct_board import ADMIN, BACKEND, FRONTEND, HARNESS, NIGHT, Workspace, old_run, step, task_row, wait
+from test_conduct_board import (
+    ADMIN,
+    BACKEND,
+    DECISIONS,
+    FRONTEND,
+    HARNESS,
+    NIGHT,
+    Workspace,
+    old_run,
+    step,
+    task_row,
+    wait)
 
 CHILD = 70
 # The pull request that refreshes targets/, as `sync_pr.py list` prints it, and its reader, which the cases stand in for.
@@ -1106,11 +1117,45 @@ class AListener(Runs):
             self.assertEqual(
                 (
                     0,
-                    f"due {BACKEND}#7 paused (its day, {tomorrow}, has come: lift it where its own text says to, else ask) Title\n"
+                    f"due {BACKEND}#7 paused (its day, {tomorrow}, has come: its text waits for nothing else: lift it) "
+                    "Title\n"
                     f"due {BACKEND}#9 paused (its day, {tomorrow}, has come: ask) Title"),
                 self.main("news", "--run", self.run_name))
             cb.owe(self.run_dir)
             self.assertEqual([], cb.untold(self.run_dir))
+
+    def test_an_issue_answered_before_its_day_wakes_the_session_on_it_and_again_on_a_later_one(self):
+        today = date.today()
+        first, second = (today + timedelta(days=n) for n in (1, 3))
+
+        def on(day):
+            return mock.patch.object(cb, "date", mock.Mock(wraps=date, today=lambda: day))
+
+        def due(day, what):
+            return 0, f"due {BACKEND}#7 paused (its day, {day}, has come: {what}) Title"
+        self.bodies[BACKEND, 7] = f"**Resume when.** Not before {first}."
+        self.issue(BACKEND, 7, "paused")
+        cb.survey(self.run_dir)
+        self.put(self.parent / BACKEND / ".claude" / "scripts" / "issue_decisions.py", DECISIONS)
+        self.ask("Does it wait for its day?", "--issue", f"{BACKEND}#7")
+        self.assertEqual(0, self.answer("Q1")[0])
+        cb.owe(self.run_dir)
+        self.assertEqual([], cb.untold(self.run_dir))
+        with on(first):
+            self.assertEqual((0, "news"), self.listen())
+            self.assertEqual(
+                due(first, "its text waits for nothing else: lift it"),
+                self.main("news", "--run", self.run_name))
+            cb.owe(self.run_dir)
+            self.assertEqual([], cb.untold(self.run_dir))
+            self.bodies[BACKEND, 7] = f"**Resume when.** Not before {second}, and it is warm."
+            self.issue(BACKEND, 7, "paused", updated="2099-01-01T00:00:00Z")
+            cb.survey(self.run_dir)
+            cb.owe(self.run_dir)
+            self.assertEqual([], cb.waking(self.run_dir))
+        with on(second):
+            self.assertEqual((0, "news"), self.listen())
+            self.assertIn(due(second, "ask")[1], self.main("news", "--run", self.run_name)[1])
 
     def test_a_closed_issues_row_left_marked_is_no_news(self):
         self.issue(BACKEND, 4, is_open=False)

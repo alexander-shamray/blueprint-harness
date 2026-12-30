@@ -180,7 +180,7 @@ both of `conduct_checks.py`'s can take minutes: give each `timeout` 600000.
      `run` whose `trigger` names `<repo>#<n>`. An `owner` or `paused` one is a
      question, below, which the next `wake` sends, but a `paused` one
      `until <day>` not before it. A `due` one is a question too, unless
-     its line says `lift it` and its text, read with `issue`, agrees:
+     its line, `unasked` too, says `lift it` and its text, by `issue`, agrees:
      add it and `question answer` it yourself, `--unblock paused`.
      A `closed` one may free what waited on it. `listening already` and `ended
      listen: …` say why no news came; the second goes to Telegram while the run
