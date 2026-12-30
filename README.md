@@ -685,11 +685,15 @@ the readings there. Then each value of the load has its bounds. Made-up
 readings: [both well](docs/images/viewer-temperatures-light.png) and
 [both hot](docs/images/viewer-temperatures-dark.png).
 
-A running task's card has a bar of the processor threads it kept busy over the
-last minute, with their number and its memory, dim while they are under a tenth
-of the machine's and it is not heavy, and the word *тяжёлая* once it is; its tooltip names the
-largest programs. *Ноутбук* ends its line with the heaviest of the heavy tasks,
-and the opened card first says what no task holds, Docker's share of it too.
+A running task's card has a bar of its share of the whole processor over the
+last minute, with the percentage and its memory, dim while it is under a tenth
+and the task is not heavy, and the word *тяжёлая* once it is. The share is of
+its own processes, the containers it started and its pull request's checks on
+this laptop's runners, and its tooltip gives each part in percent and threads,
+then the largest programs. A card read without the last two shows threads and
+says *только агент*. *Ноутбук* ends its line with the heaviest of the heavy
+tasks, and the opened card first says what no task holds, with a line for each
+thing it is, so that the tasks and the rest add up to the laptop's load.
 `docs/commands/dispatch.md`, *What a task takes of the machine*, owns these
 figures.
 

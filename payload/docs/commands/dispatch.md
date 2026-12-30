@@ -2043,40 +2043,73 @@ one, never a question.
 
 Six executors share one laptop, and from outside a slow night names nobody:
 the programs a task runs are `py`, `git` and `node`, like everybody's. So
-`run` writes what its own executor takes into `<group>.load.json`, by
-`.claude/scripts/task_load.py`, and the run viewer shows it on the card
-(blueprint-harness#1682). It only counts: no limit is set, and nothing is
-ended or slowed for the figure.
+`run` writes what its task takes into `<group>.load.json`, by
+`.claude/scripts/task_load.py`, and the run viewer shows it on the card as a
+share of the whole processor (blueprint-harness#1682). It only counts: no limit
+is set, and nothing is ended or slowed for the figure.
 
-**The count holds the programs that ended.** On Windows it is the total of the
-job object the hang watch put the executor in as it started (*A hung
-command*); a second job would count the same. A walk by parents alone would
+**A task's figure is the sum of three `parts`** (blueprint-harness#1820). The
+executor alone left most of a full machine to nobody: four tasks showed two
+threads together while Docker took 13, most of it checks of pull requests.
+
+- `own`: the executor's processes, and what it runs in another WSL
+  distribution.
+- `containers`: those raised from its worktree or mounting it, and those one of
+  its programs holds a connection to, with all the same test process or Compose
+  project started. One once found stays the task's after that program ended. An
+  image build is the task's where its `docker-buildx` is the only one at work.
+- `checks`: a self-hosted runner of this machine whose job is of the task's
+  repository and branch, with the containers and the build of that job. It
+  counts on while the executor only waits.
+
+**The count of its own holds the programs that ended.** On Windows it is the
+total of the job object the hang watch put the executor in as it started (*A
+hung command*); a second job would count the same. A walk by parents alone would
 miss a program whose parent ended, and all that started and ended between two
 readings, which in a suite is most of the work. On Linux the executor gets a
-cgroup of its own where this user may make one, as under a systemd session,
-and that keeps the same total; an executor's child left running lives on in
-it. Elsewhere, macOS included, it is the walk, which remembers a process whose
+cgroup of its own where this user may make one, as under a systemd session, and
+that keeps the same total; an executor's child left running lives on in it.
+Elsewhere, macOS included, it is the walk, which remembers a process whose
 parent it saw, and so misses one orphaned between two readings.
 
 **A reading is made every 10 seconds, and the figure is of the last minute.**
-`threads` is the processor time of that minute over its length, out of the
-`of` the machine has; `memory` is what the live programs hold for themselves
-now, in bytes; `spent` is the processor time since the start, in seconds; and
-`programs` are the three largest by name. Two readings more than 45 seconds
+`threads` is the processor time of that minute over its length, all parts
+together, out of the `of` the machine has; `memory` is what the live programs
+and containers hold now, in bytes; `spent` is the processor time of the
+executor's own programs since the start, in seconds; and `programs` are the
+three largest of those by name. Two readings more than 45 seconds
 apart mean the machine slept, and the minute starts again. On Windows one call
 reads every process, so nothing is opened one by one: with 826 processes on a
 full machine a reading took 0.05 seconds of processor time, half a percent of
 one thread for each executor.
 
-**Heavy is a third of the threads, or 8 GB, for a minute.** `heavy` names
-which, `threads` or `memory`. It is set once every reading of a minute is past
-either, and lifted once every reading of a minute is under both, so a burst
+**Heavy is a third of the threads, or 8 GB, for a minute**, by the sum. `heavy`
+names which, `threads` or `memory`. It is set once every reading of a minute is
+past either, and lifted once every reading of a minute is under both, so a burst
 neither sets nor lifts it.
 
-**`machine` is what the tasks' own figures are taken from**: the threads busy
-in the whole machine, and Docker's threads and memory, its virtual machine
-among them. Which task a container works for cannot be told, so Docker is one
-number, and no task's. Only Windows is read so; elsewhere `machine` is null.
+**`machine` is the whole machine over the same minute**: the threads `busy` in
+it, Docker's threads and memory, and `works`, each runner, group of containers,
+image build and other distribution, Docker's own work, the antivirus and the
+system. A task's `claims` are the keys of the works it counted. The page takes
+the tasks from `busy` and names the rest by the works nobody claimed, so the
+tasks and the rest add up to the machine's load. What cannot be told apart, as
+two image builds at once, stays in the rest and is never spread over the tasks.
+
+**The virtual machine's own work goes to the containers by what each used**, up
+to doubling a container's figure, and only where all that runs in it was read;
+past that it is Docker's own line.
+
+**One reading serves every `run` on the machine**, by
+`.claude/scripts/machine_load.py`. Whichever finds it old makes the next, about
+every 10 seconds, on a thread of its own, and the others read it from
+`~/.claude/task-load/machine.json`. It asks Docker's engine by its pipe, reads
+a runner's job from the event file in that runner's container, and makes no call
+to GitHub.
+
+Only Windows is read so; elsewhere `machine` is null. Where the engine does not
+answer too, `parts` is null: the figure is the executor's alone, and the card
+says so.
 
 A launch clears the file, and a reading that fails leaves it as it was, says so
 once in the output of `run` and stops nothing. So a reader goes by its `at`.
