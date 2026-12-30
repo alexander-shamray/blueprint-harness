@@ -131,14 +131,17 @@ reason and its limits.
 
 ## Review
 
-- **Every pull request runs the review loop before it merges**, bar one
-  wholly Dependabot's, every commit its own, which the night lands on its
-  settled checks (`docs/commands/deps.md`, *Green is settled green*), or
-  the owner by hand where the target holds it (*A held dependency is a
-  person's* there), and
-  an inline self-review does not replace a round
-  (`.harness/agent-rules.md`, *Subagents, review rounds and plans*). A
-  zero-review merge of any other pull request is never allowed.
+- **Every pull request runs the review loop before it merges**, bar two
+  kinds. One is wholly Dependabot's, every commit its own, which the night
+  lands on its settled checks (`docs/commands/deps.md`, *Green is settled
+  green*), or the owner by hand where the target holds it (*A held
+  dependency is a person's* there). The other is `blueprint-harness`'s
+  refresh of its copies of the targets' configs, which `sync_pr.py
+  land-copies` merges for a night on a proof that stands in for the review
+  (`docs/commands/dispatch.md`, *The copies of the targets' configs*). A
+  zero-review merge of any other pull request is never allowed, and an
+  inline self-review does not replace a round (`.harness/agent-rules.md`,
+  *Subagents, review rounds and plans*).
 - **Green gates say nothing about prose.** The gates read paths, diffs and
   code; none reads a sentence for meaning, so a specification change can
   be green everywhere and contradict its peers. The review is what reads

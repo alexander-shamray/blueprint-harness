@@ -15,9 +15,12 @@ from unittest import mock
 
 import dispatch_run
 import hang_watch
+import machine_load
 import task_load as tl
 
 GB = 1 << 30
+# The programs of the made-up executor and one of another task, as a reading of the machine names who holds a work.
+CLAUDE, SUITE, OTHER = [[10, 1]], [[11, 2], [10, 1]], [[99, 3]]
 
 
 class LoadCase(unittest.TestCase):
@@ -30,27 +33,36 @@ class LoadCase(unittest.TestCase):
         return json.loads(self.path.read_text(encoding="utf-8"))
 
 
-class FigureTests(LoadCase):
-    """The figures of made-up readings ten seconds apart, on a machine of 24 threads."""
+class FigureCase(LoadCase):
+    """Made-up readings ten seconds apart, on a machine of 24 threads."""
 
     def setUp(self):
         super().setUp()
-        self.now, self.spent, self.busy, self.docker, self.cpu = 1.8e9, 0.0, 0.0, 0.0, {}
-        self.memory = GB
-        self.load = tl.Load(1, self.path, None, lambda: self.reading, threads=24)
+        self.now, self.spent, self.cpu, self.machine = 1.8e9, 0.0, {}, None
+        self.load = self.loaded()
         self.pass_by(0)
 
-    def pass_by(self, threads, seconds=10, memory=GB, live=None, busy=0, docker=0):
+    def loaded(self, **mine):
+        return tl.Load(
+            1,
+            self.path,
+            None,
+            lambda: self.reading,
+            threads=24,
+            mine=lambda: tl.Mine(**mine),
+            shared=lambda at: self.machine)
+
+    def pass_by(self, threads, seconds=10, memory=GB, live=None):
         """A reading after `seconds` in which the executor kept `threads` busy, of them `live` by its live program."""
         self.now += seconds
         self.spent += threads * seconds
-        self.busy += busy * seconds
-        self.docker += docker * seconds
         self.cpu["suite.exe"] = self.cpu.get("suite.exe", 0) + (threads if live is None else live) * seconds
         own = {10: tl.Taken("claude.exe", 1, 0, memory), 11: tl.Taken("suite.exe", 2, self.cpu["suite.exe"], 0)}
-        self.reading = tl.Reading(self.spent, own, self.busy, {5: tl.Taken("vmmemWSL", 1, self.docker, 2 * GB)})
+        self.reading = tl.Reading(self.spent, own)
         self.load.look(self.now)
 
+
+class FigureTests(FigureCase):
     def test_nothing_is_told_before_two_readings(self):
         self.assertFalse(self.path.exists())
         self.pass_by(6)
@@ -102,22 +114,12 @@ class FigureTests(LoadCase):
         self.pass_by(6)
         self.assertEqual((6, ["threads"]), (self.told()["threads"], self.told()["heavy"]))
 
-    def test_what_belongs_to_no_task_is_told_with_dockers_share(self):
-        self.pass_by(6, busy=20, docker=7)
-        self.assertEqual({"busy": 20, "docker": 7, "docker_memory": 2 * GB}, self.told()["machine"])
-
     def test_the_largest_programs_are_named_and_an_ended_ones_work_is_in_the_sum_alone(self):
         self.pass_by(6, live=2)
         self.assertEqual(6, self.told()["threads"])
         self.assertEqual(
             [{"name": "suite", "threads": 2, "memory": 0}, {"name": "claude", "threads": 0, "memory": GB}],
             self.told()["programs"])
-
-    def test_a_pid_handed_out_again_is_another_program(self):
-        before = {7: tl.Taken("a.exe", 1, 50)}
-        self.assertEqual({7: 3}, tl._since(before, {7: tl.Taken("a.exe", 100, 3)}))
-        self.assertEqual({7: 3}, tl._since(before, {7: tl.Taken("b.exe", 1, 3)}))
-        self.assertEqual({7: 3}, tl._since(before, {7: tl.Taken("a.exe", 1, 53)}))
 
     def test_a_reading_that_fails_is_told_once_and_stops_nothing(self):
         said = io.StringIO()
@@ -137,6 +139,171 @@ class FigureTests(LoadCase):
         for at in range(0, 60, 10):
             load.look(at)
         self.assertFalse(self.path.exists())
+
+
+def work(kind, key, threads, memory=0, **owner):
+    return machine_load._work(kind, key, threads, memory, key, **owner)
+
+
+class ShareTests(FigureCase):
+    """A task's part of made-up readings of the whole machine, each beside a reading of its executor."""
+
+    def setUp(self):
+        super().setUp()
+        self.load = self.loaded(worktree="c:/shop/w/a", branch="fix/a", repo="me/shop")
+        self.pass_by(0)
+
+    def reads(self, *works, busy=20.0, engine=True):
+        self.machine = {"busy": busy, "docker": 7.0, "docker_memory": 2 * GB, "engine": engine, "works": works}
+
+    def parts(self):
+        return {name: (part["threads"], part["memory"]) for name, part in self.told()["parts"].items()}
+
+    def test_a_task_that_waits_while_its_check_runs_shows_the_checks_load(self):
+        self.reads(work("runner", "runner:shop:fix/a", 9.0, 9 * GB, repo="Me/Shop", branch="fix/a", pr=7))
+        for _ in range(6):
+            self.pass_by(0)
+        told = self.told()
+        self.assertEqual({"own": (0, GB), "containers": (0, 0), "checks": (9, 9 * GB)}, self.parts())
+        self.assertEqual(
+            (9, 10 * GB, ["threads", "memory"], ["runner:shop:fix/a"]),
+            tuple(told[key] for key in ("threads", "memory", "heavy", "claims")))
+
+    def test_a_runner_on_a_job_of_no_task_here_is_not_its(self):
+        self.reads(
+            work("runner", "runner:shop:fix/b", 5.0, repo="me/shop", branch="fix/b", pr=8),
+            work("runner", "runner:shed:fix/a", 4.0, repo="me/shed", branch="fix/a", pr=9),
+            work("runner", "runner:idle:", 0.1, repo="", branch="", pr=None))
+        self.pass_by(2)
+        self.assertEqual((2, []), (self.told()["threads"], self.told()["claims"]))
+        self.assertEqual(
+            [("runner", "fix/b", 8, 5), ("runner", "fix/a", 9, 4), ("runner", "", None, 0.1)],
+            [(one["kind"], one["branch"], one["pr"], one["threads"]) for one in self.told()["machine"]["works"]])
+
+    def test_an_idle_runner_is_no_checks_of_a_task_with_no_branch(self):
+        self.load = self.loaded()
+        self.reads(work("runner", "runner:idle:", 3.0, repo="", branch="", pr=None))
+        for _ in range(2):
+            self.pass_by(0)
+        self.assertEqual([], self.told()["claims"])
+
+    def test_containers_of_one_image_are_told_apart_by_the_process_and_the_directory(self):
+        self.reads(
+            work("containers", "session:a", 3.0, GB, places=[], holders=[SUITE]),
+            work("containers", "session:b", 5.0, GB, places=[], holders=[OTHER]),
+            work("containers", "project:a", 1.0, GB, places=["c:/shop/w/a/deploy"], holders=[]),
+            work("containers", "project:b", 2.0, GB, places=["c:/shop/w/ab"], holders=[]))
+        self.pass_by(2)
+        self.assertEqual({"own": (2, GB), "containers": (4, 2 * GB), "checks": (0, 0)}, self.parts())
+
+    def test_containers_stay_the_tasks_once_its_test_process_ended(self):
+        self.reads(work("containers", "session:a", 3.0, places=[], holders=[SUITE]))
+        self.pass_by(0)
+        self.load.read = lambda: tl.Reading(self.spent, {10: tl.Taken("claude.exe", 1, 0, GB)})
+        for _ in range(2):
+            self.pass_by(0)
+        self.assertEqual(3, self.told()["parts"]["containers"]["threads"])
+
+    def test_a_container_two_tasks_hold_is_neithers(self):
+        self.reads(work("containers", "container:sql", 6.0, places=[], holders=[SUITE, OTHER]))
+        self.pass_by(0)
+        self.assertEqual((0, []), (self.told()["threads"], self.told()["claims"]))
+
+    def test_a_container_of_another_tasks_worktree_is_not_its_by_a_connection(self):
+        self.reads(work("containers", "project:b", 6.0, places=["c:/shop/.claude/worktrees/b"], holders=[SUITE]))
+        self.pass_by(0)
+        self.assertEqual([], self.told()["claims"])
+
+    def test_a_project_raised_from_two_worktrees_is_neithers(self):
+        tree = "c:/shop/.claude/worktrees"
+        self.load = self.loaded(worktree=f"{tree}/a")
+        for places, claims in (([f"{tree}/a", f"{tree}/b"], []), ([f"{tree}/a", "c:/shop/data"], ["project:shop"])):
+            with self.subTest(places):
+                self.reads(work("containers", "project:shop", 6.0, places=places, holders=[]))
+                for _ in range(8):
+                    self.pass_by(0)
+                self.assertEqual(claims, self.told()["claims"])
+
+    def test_a_client_never_seen_is_its_by_the_program_that_started_it(self):
+        self.reads(work("containers", "container:sql", 6.0, places=[], holders=[[[50, 9], *SUITE]]))
+        self.pass_by(0)
+        self.assertEqual(6, self.told()["threads"])
+
+    def test_a_pid_handed_out_again_is_not_its(self):
+        self.reads(work("containers", "container:sql", 6.0, places=[], holders=[[[11, 9]]]))
+        self.pass_by(0)
+        self.assertEqual([], self.told()["claims"])
+
+    def test_dockers_own_programs_are_dockers_whoever_started_them(self):
+        def read(cpu):
+            return tl.Reading(
+                cpu * 1.5,
+                {
+                    10: tl.Taken("claude.exe", 1, cpu / 2, GB),
+                    12: tl.Taken("com.docker.backend.exe", 2, cpu, 3 * GB)})
+        self.reads(work("docker", "docker", 4.0, 3 * GB))
+        for cpu in (0, 40):
+            self.now += 10
+            self.reading = read(cpu)
+            self.load.look(self.now)
+        told = self.told()
+        self.assertEqual(
+            (1, GB, ["claude"]),
+            (told["threads"], told["memory"], [one["name"] for one in told["programs"]]))
+
+    def test_a_build_and_the_programs_of_another_distribution_go_by_who_asked_now(self):
+        self.reads(
+            work("builds", "builds", 3.0, holders=[SUITE]),
+            work("distribution", "distribution", 2.0, holders=[CLAUDE]))
+        self.pass_by(1)
+        self.assertEqual({"own": (3, GB), "containers": (3, 0), "checks": (0, 0)}, self.parts())
+        self.reads(work("builds", "builds", 3.0, holders=[]), work("distribution", "distribution", 2.0, holders=[]))
+        self.pass_by(1)
+        self.assertEqual({"own": (2, GB), "containers": (1.5, 0), "checks": (0, 0)}, self.parts())
+
+    def test_the_machine_is_told_over_the_same_minute(self):
+        self.reads(work("system", "system", 4.0, GB), busy=20.0)
+        self.pass_by(0)
+        self.reads(work("antivirus", "antivirus", 2.0, GB), busy=10.0)
+        self.pass_by(0)
+        machine = self.told()["machine"]
+        self.assertEqual((15, 7, 2 * GB), tuple(machine[key] for key in ("busy", "docker", "docker_memory")))
+        self.assertEqual(
+            {"system": (2, 0), "antivirus": (1, GB)},
+            {one["key"]: (one["threads"], one["memory"]) for one in machine["works"]})
+
+    def test_a_figure_with_no_containers_told_has_no_parts(self):
+        self.pass_by(6)
+        self.assertEqual((6, None, None), tuple(self.told()[key] for key in ("threads", "parts", "machine")))
+        self.reads(work("docker", "docker", 7.0), engine=False)
+        self.pass_by(6)
+        self.assertEqual((6, None, 20), (self.told()["threads"], self.told()["parts"], self.told()["machine"]["busy"]))
+
+    def test_a_task_whose_repository_is_not_told_has_its_own_figure(self):
+        def broken():
+            raise OSError("no git")
+        with contextlib.redirect_stderr(io.StringIO()) as said:
+            self.reads(work("system", "system", 4.0))
+            self.load = tl.Load(
+                1,
+                self.path,
+                None,
+                lambda: self.reading,
+                threads=24,
+                mine=broken,
+                shared=lambda at: self.machine)
+            for _ in range(2):
+                self.pass_by(6)
+        self.assertIn("no git", said.getvalue())
+        self.assertEqual(6, self.told()["threads"])
+
+    def test_a_task_is_known_by_its_worktree_branch_and_repository(self):
+        for url in ("https://github.com/me/shop.git\n", "git@github.com:me/shop\n"):
+            with mock.patch.object(tl, "git", lambda *args, url=url: url):
+                mine = tl.Mine.of(self.tmp, "fix/a")
+            self.assertEqual(
+                (machine_load.place(str(self.tmp.resolve())), "fix/a", "me/shop"),
+                (mine.worktree, mine.branch, mine.repo))
 
 
 class RealTests(LoadCase):
@@ -206,23 +373,6 @@ class RealTests(LoadCase):
         self.assertIn(child.pid, own)
         self.assertIn("python", own[child.pid].name.lower())
         self.assertGreater(own[child.pid].memory, 1 << 20)
-
-    @unittest.skipUnless(os.name == "nt", "only Windows tells the whole machine's")
-    def test_windows_tells_the_whole_machines_time_and_every_process(self):
-        table, own = tl._windows_table(), hang_watch.processes()[os.getpid()]
-        self.assertGreater(tl._windows_busy(), 0)
-        # The system's own, which this user may not open.
-        self.assertEqual("System", table[4].name)
-        self.assertEqual(own.name, table[os.getpid()].name)
-        self.assertAlmostEqual(own.cpu, table[os.getpid()].cpu, delta=1)
-
-    @unittest.skipUnless(os.name == "nt", "only Windows tells Docker's")
-    def test_a_docker_the_executor_started_is_its_own_and_a_client_is_nobodys(self):
-        names = ("vmmemWSL", "com.docker.build.exe", "a.exe", "Docker Desktop.exe", "docker.exe", "docker-compose.exe")
-        table = {pid: tl.Taken(name, 1, 9) for pid, name in enumerate(names, 1)}
-        account = mock.Mock(spent=lambda procs, tree: (1.0, {2: procs[2]}))
-        with mock.patch.object(tl, "_windows_table", lambda: table):
-            self.assertEqual({1: table[1], 4: table[4]}, tl._windows(account)().docker)
 
     @unittest.skipUnless(os.name == "nt", "a job object is Windows' own")
     def test_an_executor_in_no_job_has_no_reading(self):

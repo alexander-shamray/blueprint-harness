@@ -29,6 +29,7 @@ PROJECT = re.compile(r"harness-heavy-[0-9a-f]{12}")
 # What the work counts as beside the seat its executor holds.
 SEATS = 2
 WAIT_LIMIT, POLL = 3600, 30
+# How long each of a take-down's two steps may run: the stack's end and the removal of its images.
 DOWN_TIMEOUT = 300
 SESSIONS = frozenset({"claude", "node"})
 SLEEP, CLOCK = time.sleep, time.monotonic
@@ -226,7 +227,8 @@ def _who():
 
 
 def _down(project):
-    """Take the stack of `project` down, its volumes included. By the name alone: Compose finds what carries it."""
+    """Take the stack of `project` down, its volumes included, by the name alone: Compose finds what carries it. Then
+    remove the images it built, and return why they stay, or None: a stack that is down holds no lock for them."""
     if not isinstance(project, str) or not PROJECT.fullmatch(project):
         raise Refusal(f"{one_line(project, 80)!r} is no project name this lock gave, so nothing was taken down")
     docker = path_which("docker")
@@ -242,18 +244,26 @@ def _down(project):
         raise Refusal(f"{project} was not taken down: {one_line(error, 200)}") from None
     if code:
         raise Refusal(f"{project} was not taken down: {one_line(err.decode('utf-8', errors='replace'), 200)}")
+    # Compose labels each image it builds with its project, and `down --rmi local` skips one with a tag of its own.
+    argv = [docker, "image", "prune", "--all", "--force", "--filter", f"label=com.docker.compose.project={project}"]
+    try:
+        code, _, err = run_bounded(argv, HOME.anchor, DOWN_TIMEOUT, env)
+    except (OSError, subprocess.SubprocessError) as error:
+        return one_line(error, 200)
+    return one_line(err.decode("utf-8", errors="replace"), 200) or f"exit {code}" if code else None
 
 
 def _end(holder):
-    """Take the holder's stack down and free the lock. The lock stays held where the stack may still stand."""
-    if holder["project"] is not None:
-        _down(holder["project"])
+    """Take the holder's stack down, free the lock and say so, with why the stack's images stay where they do. The lock
+    stays held where the stack may still stand."""
+    kept = _down(holder["project"]) if holder["project"] is not None else None
     with _locked():
         now, waiting = _load()
         if now and now["id"] == holder["id"]:
             _save(None, waiting)
     return f"released: {KINDS[holder['kind']]}, {holder['who']}" + (
-        f", {holder['project']} taken down" if holder["project"] else "")
+        f", {holder['project']} taken down" if holder["project"] else "") + (
+        f", but its images were not removed: {kept}" if kept else "")
 
 
 # What a session asks
@@ -270,7 +280,7 @@ def _try(me, kind, who):
     where the lock is free, and outside its file's lock, since a reading takes seconds."""
     holder, _ = _load()
     if holder and not _held_by(holder, me) and _dead(holder):
-        _end(holder)
+        print(_end(holder), file=sys.stderr, flush=True)
         holder = None
     read = machine() if holder is None else None
     with _locked():
@@ -316,7 +326,7 @@ def _wait_as(key, record):
 
 def _fresh(record):
     try:
-        return time.time() - record["seen"] < 3 * POLL + DOWN_TIMEOUT
+        return time.time() - record["seen"] < 3 * POLL + 2 * DOWN_TIMEOUT
     except (KeyError, TypeError):
         return False
 

@@ -930,6 +930,16 @@ another name, so nothing here reaches it; and one an executor raises under a
 name of its own is not known here either, which is why the runbook allows only
 the one `take` printed.
 
+**The images it built go with it.** `down` keeps them, and the name is new at
+every `take stack`, so nothing would use them again: on one workstation more
+than twenty runs had left over fifty (blueprint-harness#1813). So a `down` that
+passed is followed by `docker image prune --all --force --filter
+label=com.docker.compose.project=<that name>`, the label Compose puts on each
+image it builds. `down --rmi local` does not do, since it skips an image with a
+tag of its own. An image only pulled carries no such label and stays. A prune
+that fails is said and keeps no lock, since the stack is down; nothing tries it
+again, and that line, run by hand, removes what is left.
+
 **A stack goes when its session does, however that ended.** `release` takes it
 down; `dispatch_run.py run`, which stands beside the executor, does so once
 the session has exited, a crash and a hang's end included; and where `run`
