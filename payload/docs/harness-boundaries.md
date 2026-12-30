@@ -2636,7 +2636,7 @@ session may run it, and it refuses one that does not name the night open in this
 checkout, or names one the owner stopped. Residual: that name lies in
 `artifacts/dispatch/`, so a session that reads it there, or writes a run's state
 of its own, passes that check, which stops a stray call and not a determined
-one, and a night that died unreported reads as open until it is resumed; what
+one, and a night that died before its result reads as open until a newer starts; what
 is merged is held by the proof all the same. Residual: whoever can merge a
 change to a public target's config has it copied here unread, which the suites
 and `load_config` judge, as they did a copy a person merged.
