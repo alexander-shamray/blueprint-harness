@@ -2332,8 +2332,8 @@ one. `land-copies` merges only where all of this holds, read again after the
 checks, which can take an hour:
 
 - the pull request is this repository's own, from that branch into `main`, its
-  description ends as the workflow's does, and every commit has the workflow's
-  author;
+  description ends as the workflow's does, and it is one commit on `main`, with
+  the workflow's author and message, since a rebase lands every commit there is;
 - it changes copies of targets `main` names, and nothing else;
 - each copy is, byte for byte, what that target's `main` gives at that moment,
   less `own_words`;

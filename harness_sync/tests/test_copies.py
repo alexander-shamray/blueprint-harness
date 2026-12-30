@@ -285,14 +285,15 @@ class WhatANightMayLand(CopiesCase):
         self.assertEqual((42, self.tip(), 1), (judged.number, judged.oid, len(judged.faults)), judged.faults)
         self.assertIn(text, judged.faults[0])
 
-    def forge(self, rel: str, text: str) -> None:
-        """A commit on the branch under the workflow's own name, which anybody who can push may write."""
+    def forge(self, rel: str, text: str, *how: str) -> None:
+        """A change to the branch under the workflow's own name, which anybody who can push may write: in its one commit,
+        or as `how` commits it."""
         git(self.here, "fetch", "-q", "origin")
         git(self.here, "checkout", "-q", "-B", BRANCH, f"origin/{BRANCH}")
         (self.here / rel).write_text(text, encoding="utf-8", newline="\n")
         git(self.here, "add", "-A")
-        git(self.here, *IDENTITY, "commit", "-q", "-m", "chore: forged")
-        git(self.here, "push", "-q", "origin", "HEAD")
+        git(self.here, *IDENTITY, "commit", "-q", *(how or ("--amend", "--no-edit")))
+        git(self.here, "push", "-q", "-f", "origin", "HEAD")
         git(self.here, "checkout", "-q", "main")
 
     def test_the_workflows_own_may_land(self) -> None:
@@ -311,6 +312,19 @@ class WhatANightMayLand(CopiesCase):
         self.move("desk")
         self.gh.live["o/desk"] = self.held(DESK)
         self.assertIn("it carries a commit the sync workflow did not write", self.judge().faults)
+
+    def test_commits_that_end_in_the_right_tree_and_would_all_land(self) -> None:
+        self.forge("README.md", "evil\n", "-m", "chore: add")
+        git(self.here, "checkout", "-q", BRANCH)
+        git(self.here, *IDENTITY, "revert", "--no-edit", "HEAD")
+        git(self.here, "push", "-q", "origin", "HEAD")
+        git(self.here, "checkout", "-q", "main")
+        self.assertEqual([SHOP], self.changed())
+        self.fault("not the one commit")
+
+    def test_a_message_that_is_not_the_workflows(self) -> None:
+        self.forge(SHOP, self.gh.live["o/shop"], "--amend", "-m", "chore: copies", "-m", "PR: #42")
+        self.fault("not the one commit")
 
     def test_a_description_that_is_not_the_workflows(self) -> None:
         self.gh.prs[0]["body"] += "\nAnd a note.\n"
