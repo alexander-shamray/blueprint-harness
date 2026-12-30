@@ -4223,7 +4223,11 @@ def _run_session(root, run, gid, open_source, cores):
         _notice(directory, gid),
         done=result.is_file,
         over=lambda pr, by: _runs_over(root, pr, by))
-    load = task_load.Load(child.pid, directory / f"{gid}{task_load.SUFFIX}", watch.account)
+    load = task_load.Load(
+        child.pid,
+        directory / f"{gid}{task_load.SUFFIX}",
+        watch.account,
+        mine=lambda: task_load.Mine.of(worktree, entry.get("branch")))
     try:
         with _ended_with_run(child), awake.Awake() as held:
             out, err = _wait_watching(child, text.encode("utf-8"), watch, held, _landing_follower(root, entry), load)
