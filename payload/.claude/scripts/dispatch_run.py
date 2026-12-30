@@ -2647,8 +2647,8 @@ def _red_waits(root, tasks):
 def _woke_red(waiting, red, held):
     """What a wake held for a red `main`, so that its close is known for news: the `issues` it is, and `held`, {group
     id: what holds the group beside the red, `no slot left` where nothing does}. `waiting` is {group id: the issues} of
-    the groups a red ended the last session of, and `held` the groups held for `red`, `main-red-open.sh`'s lines: left
-    out where a line names no issue, since nothing would tell of its close."""
+    the groups a red ended the last session of, whose overlaps the next wake judges, and `held` the groups held for
+    `red`, `main-red-open.sh`'s lines: left out where a line names no issue, since nothing would tell of its close."""
     named = [RED_LINE.fullmatch(text) for text in red]
     held = held if all(named) else {}
     issues = {n for numbers in waiting.values() for n in numbers} | {int(found[1]) for found in named if held}
