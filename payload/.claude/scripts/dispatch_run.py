@@ -2644,6 +2644,29 @@ def _red_waits(root, tasks):
     return found
 
 
+def _woke_red(waiting, red, held):
+    """What a wake held for a red `main`, so that its close is known for news: the `issues` it is, and `held`, {group
+    id: what holds the group beside the red, `no slot left` where nothing does}. `waiting` is {group id: the issues} of
+    the groups a red ended the last session of, and `held` the groups held for `red`, `main-red-open.sh`'s lines: left
+    out where a line names no issue, since nothing would tell of its close."""
+    named = [RED_LINE.fullmatch(text) for text in red]
+    held = held if all(named) else {}
+    issues = {n for numbers in waiting.values() for n in numbers} | {int(found[1]) for found in named if held}
+    return {"issues": sorted(issues), "held": {**dict.fromkeys(waiting, "no slot left"), **held}} if issues else {}
+
+
+def _red_held(state):
+    """(the red `main` issues the last wake held groups for, those groups), both empty where it held none."""
+    woke = state.get("woke_red")
+    issues, held = (woke.get("issues"), woke.get("held")) if isinstance(woke, dict) else (None, None)
+    return (set(issues), sorted(held)) if _numbers_list(issues) and isinstance(held, dict) else (set(), [])
+
+
+def _all_closed(issues, listed):
+    """Whether the issue list holds each of `issues`, one at least, as closed: one it does not hold may be open."""
+    return bool(issues) and not issues & listed and (listed.known is None or issues <= listed.known)
+
+
 def _still_on_runner(root, worktree, waits, open_issues, own):
     """Why a group whose head has spent its reruns does not go on yet, or None. It goes on once a rebase onto
     `origin/main` would give it a head of its own, or its checks are no longer red; launched before, it would only
@@ -6058,11 +6081,11 @@ def _answered_now(root, directory, state, tasks, listed, rows, body_source, owne
 
 
 def watch(root, run, tasks_path, open_source=None, today=None, body_source=None, owned_source=None):
-    """Wait for a row a filing helper adds unplaced that was not there when the watch began, an executor's filing with
-    no row aside; for `pairs` raised past its lowest since the last wake and what runs; for a row lifted from Paused or
-    Tracking; for an executor gone UNSEEN_GRACE with its exit unread and no limit such a one met still ahead; while a
-    pair is free, for a row a close frees, an answer, an approval, a claim narrowed or a turn to `speed`; or for the
-    stop file, its limit, a refused wake's UNREAD_WAIT or, with none, no executor active."""
+    """Wait for a row a filing helper adds unplaced after the watch began, an executor's filing with no row aside; for
+    `pairs` raised past its lowest since the last wake and what runs; for a row lifted from Paused or Tracking; for an
+    executor gone UNSEEN_GRACE with its exit unread and no limit it met still ahead; while a pair is free, for a row a
+    close frees, an answer, an approval, a claim narrowed or a turn to `speed`; for the close of every red the last wake
+    held groups for; or for the stop file, its limit, a refused wake's UNREAD_WAIT or, with none, no executor active."""
     directory = run_dir(root, run)
     if _watching(directory):
         raise Refusal(f"a watch of {run} is already running")
@@ -6144,13 +6167,17 @@ def watch(root, run, tasks_path, open_source=None, today=None, body_source=None,
                 return "narrowed: " + " ".join(narrowed_now)
             rows, ready = _on_issues(tasks_path) if free_pair else [], set()
             reds = _red_waits(root, tasks) if free_pair else {}
+            # The pool lowers a night to the one seat the red's fix takes, so no pair is free when that red closes.
+            red_on, held_for_red = _red_held(state) if open_source is not None and refused_at is None else (set(), [])
+            green = False
             # A failed read is a step unread: ending on it would leave the free pair unwatched until an exit.
             with contextlib.suppress(Refusal, OSError):
                 if gh_limit.held():
                     raise Refusal("GitHub's hourly limit is nearly spent, and a merge comes before this look")
                 # A refused wake may have recorded no approval or answer, so each waits for the wake after it.
                 asking, sent = _awaited(root, state, tasks) if free_pair and refused_at is None else ([], set())
-                listed = OpenIssues.of(open_source()) if rows or reds or asking or sent else None
+                listed = OpenIssues.of(open_source()) if rows or reds or asking or sent or red_on else None
+                green = bool(red_on) and _all_closed(red_on, listed)
                 if rows or reds:
                     held, free = _freed(rows, listed, today or date.today())
                     held |= {n for n, red in reds.items() if red & listed}
@@ -6175,6 +6202,8 @@ def watch(root, run, tasks_path, open_source=None, today=None, body_source=None,
                         strange)
             if ready:
                 return "ready: " + " ".join(f"#{n}" for n in sorted(ready))
+            if green:
+                return "main is green: " + " ".join(held_for_red)
             if waited >= WATCH_LIMIT:
                 return f"watched {waited:.0f} s: nothing new to place"
             step = WATCH_STEP * gh_limit.pace()
@@ -6290,6 +6319,7 @@ def _wake(
                 **load_state(directory),
                 "woke_pairs": pairs,
                 "held_back": {},
+                "woke_red": {},
                 "woke_refused": False,
                 "woke_mode": mode_of(state),
                 "woke_parts": _parts_started(root, entries)})
@@ -6478,8 +6508,14 @@ def _wake(
     counts = {str(n): rests[g.id] + (g.id in passed) for g in candidates if g.id in rests and g.id not in chosen
               for n in _own_issues(g)}
     held.update({gid: why for gid, (_, why) in ready_map.items() if why.startswith((BATCH_HELD, LOOPS, READY_TO_MERGE))})
-    held = {gid: why if not red or gid in fixes or gid in stuck or why.startswith(READY_TO_MERGE)
-            else "main is red, and only its fix launches" for gid, why in held.items()}
+    for_red = {gid: why for gid, why in held.items()
+               if red and not (gid in fixes or gid in stuck or why.startswith(READY_TO_MERGE))}
+    held.update(dict.fromkeys(for_red, "main is red, and only its fix launches"))
+    woke_red = _woke_red(
+        {gid: _red_of(resumed[gid].waits) for gid, why in waits.items()
+         if ready_map[gid] == (False, why) and _red_of(resumed[gid].waits)},
+        red,
+        for_red)
     ours = {row.key for g in running for row in g.rows}
     rows = row_holds(
         [(claim, row) for claim, row in in_progress if row.key not in ours],
@@ -6488,7 +6524,7 @@ def _wake(
         mode,
         state.get("row_holds"),
         stamp)
-    _note_held_back(directory, held, waited, counts, rows)
+    _note_held_back(directory, held, waited, counts, rows, woke_red)
     out += [f"row {name} holds {', '.join(hold['holds'])} since "
             f"{_parse_stamp(hold['since']).astimezone().isoformat(timespec='minutes')}" for name, hold in rows.items()]
     # An approval stands while its group is not launched, whatever resumes it: the label, a script or a passed check.
@@ -6547,9 +6583,10 @@ def row_holds(rows, held, claims, mode, before, stamp):
     return found
 
 
-def _note_held_back(directory, held, waited, passed, rows):
+def _note_held_back(directory, held, waited, passed, rows, red):
     """Write `held`, {group id: why}, as the state's `held_back`, `waited`, {group id: since when}, as its `waiting`,
-    `passed`, {issue: times}, as its `passed_over` and `rows`, as `row_holds` gives them, under the run's lock."""
+    `passed`, {issue: times}, as its `passed_over`, `rows`, as `row_holds` gives them, and `red`, `_woke_red`'s, as its
+    `woke_red`, under the run's lock."""
     with state_lock(directory):
         save_state(
             directory,
@@ -6558,7 +6595,8 @@ def _note_held_back(directory, held, waited, passed, rows):
                 "held_back": held,
                 "waiting": waited,
                 "passed_over": passed,
-                "row_holds": rows})
+                "row_holds": rows,
+                "woke_red": red})
 
 
 def _note_loops(directory, loops):

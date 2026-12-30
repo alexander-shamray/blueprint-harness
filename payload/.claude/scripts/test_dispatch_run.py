@@ -3842,6 +3842,24 @@ class WakeTests(InRoot):
         two = [*red, "main is red: #1895 u2"]
         self.assertEqual([*two, "launch: none"], self.wake(red_source=lambda: two)[-3:])
 
+    def test_a_wake_keeps_which_red_it_held_groups_for_and_what_held_each_beside_it(self):
+        red = ["main is red: #1681 u1"]
+        fix = line(number=1681, gid="S3", task="main is red")
+        beside = line(number=1685, gid="A1", task="Do `src/gateway/program.cs`")
+        free = line(number=1686, gid="B1", task="Do `b.cs`")
+        text = tasks_of(fix, beside, free)
+        with mock.patch.object(self, "BODIES", {1681: "src/gateway/program.cs"}):
+            self.assertEqual("launch: S3", self.wake(text, red_source=lambda: red)[-1])
+            self.assertEqual(
+                {"issues": [1681], "held": {"A1": "overlaps S3", "B1": "no slot left"}},
+                dr.load_state(state_dir())["woke_red"])
+            # A line that names no issue has no close to wait for.
+            self.wake(text, red_source=lambda: [*red, "main is red"])
+            self.assertEqual({}, dr.load_state(state_dir())["woke_red"])
+            self.wake(text, red_source=lambda: red)
+            self.wake(text)
+        self.assertEqual({}, dr.load_state(state_dir())["woke_red"], "a green main holds nothing")
+
     def test_a_conducted_wake_frees_a_row_answered_during_the_night(self):
         # The conductor recorded the answer and lifted `question` after this night's step 0.5 had run.
         decided = "Title\nBody\n\n## Owner decisions\n\n- 2026-11-01: Q: Which side? A: The left one\n"
@@ -5706,6 +5724,41 @@ class WatchTests(InRoot):
         with mock.patch.object(dr, "WATCH_LIMIT", 2 * dr.WATCH_STEP):
             self.assertEqual(f"watched {2 * dr.WATCH_STEP:.0f} s: nothing new to place", self.watch(listed=listed))
         self.assertEqual(3, len(reads))
+
+    def held_for(self, *red, groups=("A1", "B1"), **fields):
+        """The fixture's night lowered to the one seat the red's fix takes, its last wake holding `groups` for `red`."""
+        state = {**dr.load_state(state_dir()), "pairs": 1, "woke_pairs": 1, **fields}
+        dr.save_state(
+            state_dir(),
+            {**state, "woke_red": {"issues": [*red], "held": dict.fromkeys(groups, "no slot left")}})
+
+    def reds(self, *steps):
+        """An issue list of 70 and 71 that has open what `steps` says, one a step, the last for good."""
+        def listed():
+            found = steps[min(len(self.slept), len(steps) - 1)]
+            if found is None:
+                raise db.Refusal("gh-issue-list.sh exited 1: timed out")
+            return db.OpenIssues(found, known={70, 71})
+        return listed
+
+    def test_the_close_of_the_red_that_held_its_groups_ends_it_with_no_pair_free(self):
+        # Four groups stood 22 minutes after the close while the red's fix ran on.
+        self.held_for(70)
+        self.assertEqual("main is green: A1 B1", self.watch(listed=self.reds({70}, None, {70}, set())))
+        self.assertEqual(3, len(self.slept), "not before the close, and a failed read is a step unread")
+
+    def test_a_second_red_still_open_or_one_the_list_does_not_name_keeps_it_waiting(self):
+        self.held_for(70, 71)
+        self.assertEqual("main is green: A1 B1", self.watch(listed=self.reds({70, 71}, {71}, {71}, set())))
+        self.assertEqual(3, len(self.slept))
+        with mock.patch.object(dr, "WATCH_LIMIT", 2 * dr.WATCH_STEP):
+            for red, fields in ((72, {}), (70, {"woke_refused": True})):
+                with self.subTest(red=red, fields=fields):
+                    self.slept.clear()
+                    self.held_for(red, **fields)
+                    self.assertEqual(
+                        f"watched {2 * dr.WATCH_STEP:.0f} s: nothing new to place",
+                        self.watch(listed=self.reds(set())))
 
     def test_with_every_pair_running_it_reads_no_issue_list(self):
         record(RUN, "S8", status="running")
@@ -8756,6 +8809,38 @@ class YieldTests(TwoAtWork):
         with mock.patch.object(dr, "SLEEP", lambda seconds: None):
             said = dr.watch(".", RUN, "todo.md", lambda: db.OpenIssues(next(reads)))
         self.assertEqual("ready: #1712", said)
+
+    def test_a_wake_keeps_a_group_whose_session_the_red_ended_so_its_close_needs_no_free_pair(self):
+        self.ends_on_a_red_main()
+        self.wake(open_source=lambda: {70})
+        self.assertEqual({"issues": [70], "held": {"B1": "no slot left"}}, dr.load_state(state_dir())["woke_red"])
+        self.wake()
+        self.assertEqual({}, dr.load_state(state_dir())["woke_red"])
+
+    def test_the_night_a_closed_red_wakes_starts_what_it_held_but_for_what_the_fix_holds(self):
+        # A1 is the red's fix at work in the night's one seat; D1 overlaps it, C1 nothing.
+        text = Path("todo.md").read_text(encoding="utf-8")
+        overlapping = line(number=1714, gid="D1", task="Fix `src/a/one.cs`")
+        Path("todo.md").write_text(text.replace(self.rows["D1"], overlapping), encoding="utf-8", newline="")
+        self.frees("B1")
+        red = ["main is red: #1711 u"]
+        listed = {"open_source": lambda: db.OpenIssues({1711, 1713, 1714})}
+        self.assertEqual([*red, "launch: none"], self.wake(red_source=lambda: red, **listed)[-2:])
+        self.assertEqual(
+            {"issues": [1711], "held": {"C1": "no slot left", "D1": "overlaps A1"}},
+            dr.load_state(state_dir())["woke_red"])
+        dr.save_state(state_dir(), {**dr.load_state(state_dir()), "pairs": 1})
+        reads = iter([{1711, 1713, 1714}, {1713, 1714}])
+        with mock.patch.object(dr, "SLEEP", lambda seconds: None):
+            said = dr.watch(".", RUN, "todo.md", lambda: db.OpenIssues(next(reads)))
+        self.assertEqual("main is green: C1 D1", said)
+        closed = {"open_source": lambda: db.OpenIssues({1713, 1714})}
+        self.assertEqual("launch: none", self.wake(**closed)[-1], "its one seat is the fix's still")
+        self.assertEqual(
+            {"C1": "no slot left", "D1": "overlaps A1"},
+            dr.load_state(state_dir())["held_back"])
+        dr.save_state(state_dir(), {**dr.load_state(state_dir()), "pairs": 3})
+        self.assertEqual("launch: C1", self.wake(**closed)[-1])
 
     def test_a_red_main_the_group_is_to_answer_or_no_line_of_the_helpers_is_a_hand_back(self):
         for reason in (

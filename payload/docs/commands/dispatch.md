@@ -1500,7 +1500,9 @@ repository's issue that could not be read counts as open. The watch exits on
 `ready: #<n> …`, the rows an open issue held at an earlier step that nothing
 holds now; a row already free at its first read is no news, since the wake
 that started it held that row for a reason of its own. A group that waits on a
-red `main` is such a row, held by that issue. A lift exits it too,
+red `main` is such a row, held by that issue. The close of a red `main` the last
+wake held any group for exits it with no pair free too, on `main is green: <g>
+…` (*A red main*). A lift exits it too,
 a pair free or not: a row moved from *Paused* or *Tracking* to *Remaining*
 after the watch began, by a conductor's `tasks sync` or anyone's, prints on
 `to place:` where the move left it unplaced and on `ready: #<n> …` where it
@@ -2198,6 +2200,20 @@ It holds and does not end the night. A running executor is left to its own step
 With nothing left to wake the session the night is over (*When the night
 ends*), and the report names each issue under *Needs a human*, because a backlog
 left unstarted would otherwise read as nothing being ready.
+
+**Its close wakes the night.** A conductor lowers such a night to the one seat
+the fix takes, so no pair is free when the red closes, by a green run or by
+hand, while the fix's executor is still at work. On 2026-12-30 four groups of a
+private target's night stood so, held for a red closed 22 minutes before, with
+five of the run's eight seats free (blueprint-harness#1840). So `wake` keeps as
+`woke_red` in `state.json` the red issues it held groups for, a group whose own
+session the red ended included, and what held each group beside the red. While
+any is kept the `watch` reads the issue list at each step, a pair free or not,
+and exits on `main is green: <g> …` once the list shows every one of them
+closed; a list it could not read, or one that does not name the issue, is a step
+unread. The groups are the ones held, not a promise that each starts: the next
+`wake` judges them again, and one that overlaps the fix still waits for it. A
+conductor counts what the night can start by the same record.
 
 **The fix is the one launch.** The owner's decision of 2026-12-01 (#741): a
 red `main` held a night to its end and waited for an attended session, with
