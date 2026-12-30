@@ -4168,8 +4168,8 @@ def run_session(root, run, gid, open_source=None):
 def _run_session(root, run, gid, open_source, cores):
     """The dispatcher's background task for one executor, ending with its session; a relaunch reads `open_source`.
 
-    It writes only its own <group>.pid, <group>.load.json and <group>.session.json, a <group>.hang-notice.<id> for a
-    hung command it ends, or <group>.refused.json when it launches nothing, never state.json, the dispatcher's alone.
+    In the run directory it writes only its <group>'s .pid, .load.json, .session.json, a .hang-notice.<id> for a hung
+    command, or .refused.json, never state.json; outside it, on Windows, `machine_load.Shared` keeps the machine's file.
     """
     directory = run_dir(root, run)
     state = load_state(directory)
