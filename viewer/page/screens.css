@@ -26,7 +26,7 @@
 /* A phone's row gives its title the rest of the line, where one line for all of it would leave a few letters. */
 @media (max-width: 599px), (max-height: 559px) and (max-width: 950px) { @container (min-width: 480.02px) and (max-width: 760px) { #runs .job > .name { grid-column: 4 / -1; } #runs .job > .doing { grid-column: 4 / 6; } } }
 /* The narrowest: a closed foldable whose system writes larger. */
-@media (max-width: 319px) { #top { gap: var(--s1) !important; padding-inline: var(--s1) !important; } #top button { padding-inline: var(--s1); } }
+@media (max-width: 319px) { #top { gap: var(--s1) !important; padding-inline: var(--s1) !important; } #top button { padding-inline: var(--s1); } .cap { flex-wrap: wrap; } }
 /* Short, and none for a reader who asked for none: what is opened unrolls, and a number that has changed drops in. */
 @media (prefers-reduced-motion: no-preference) {
   :is(#theme:popover-open, #how, #found, [data-opened]), :is(#resources, #archive)[open] > :not(summary) { animation: unroll var(--quick) ease-out; } .changed { display: inline-block; animation: drop var(--slow) ease-out; }
