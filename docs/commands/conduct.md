@@ -489,8 +489,11 @@ counts the ready groups that overlap neither a running group nor one another:
 
 - What holds a group is what the night's last wake recorded in `held_back`, and
   it holds until the group named there starts a later part, or lands and its
-  row leaves *In progress*. Any other reason, a red `main` or a small low
-  batch, holds until the next wake.
+  row leaves *In progress*. A red `main` holds until the last survey shows
+  each issue the wake recorded for it as closed, and then the group counts by
+  what held it beside the red (`woke_red`; `docs/commands/dispatch.md`, *A red
+  main*), so the pool raises the night while the red's fix still runs (#1840).
+  Any other reason, such as a small low batch, holds until the next wake.
 - Two groups that only wait for a slot are judged against each other by
   `/dispatch`'s own overlap rule, on the issue texts that wake kept in its run
   directory and by the directories of the night's own checkout, the heaviest

@@ -3368,12 +3368,25 @@ def runs_alone(entry):
     return judge is None or judge(entry)
 
 
+def _beside_red(directory, name, state):
+    """{group: what held it beside the red `main`} of the groups the night's last wake held for one, once the last
+    survey shows each issue of that red closed; else empty, as where the night's /dispatch records none yet."""
+    woke = state.get("woke_red") if isinstance(state.get("woke_red"), dict) else {}
+    issues, held = woke.get("issues"), woke.get("held")
+    found = load(directory, "survey.json").get(name, {})
+    now_open = {issue["number"] for issue in found.get("issues", ())}
+    # An issue the survey does not name was filed since it.
+    over = isinstance(issues, list) and issues and all(
+        number not in now_open and str(number) in found.get("updated", {}) for number in issues)
+    return held if over and isinstance(held, dict) else {}
+
+
 def startable(directory, night):
     """The `Starts` of a running night: its ready groups that overlap neither a group it runs nor one another. What
     holds a group is what the night's last wake found, until the group that held it starts a later part, or ends and
-    its row leaves In progress; a group that wake did not judge counts, since the raise it brings is what has it
-    judged. An issue in no group yet does not: the night places it before it can start. Before the first board it is
-    `unstarted`'s, and one that is ending starts nothing."""
+    its row leaves In progress, or the red `main` that held it closes; a group that wake did not judge counts, since
+    the raise it brings is what has it judged. An issue in no group yet does not: the night places it before it can
+    start. Before the first board it is `unstarted`'s, and one that is ending starts nothing."""
     if night.ending:
         return Starts(0, frozenset())
     ready = ready_now(directory, night.repo)
@@ -3398,6 +3411,7 @@ def startable(directory, night):
     outside = {row.group for row in tasks.in_progress} - active
     holders = (active - later_part) | outside | {"an In progress row"}
     judged = state.get("held_back") if isinstance(state.get("held_back"), dict) else {}
+    judged = {**judged, **_beside_red(directory, night.repo, state)}
     if state.get("woke_mode") != "speed" and speeds(directory, repo):
         # Its last wake held them by the other mode's rule, so they count as groups no wake has judged.
         judged = {}
