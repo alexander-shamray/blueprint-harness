@@ -327,7 +327,8 @@ def _runner_of(group, runners, kept, homes, engine):
     for name, one in runners.items():
         if any(at == homes[name] or at.startswith(f"{homes[name]}/") for each in group for at in each.places):
             return name
-    if key in kept["runners"]:
+    # The runner may be gone, or its job over, while what the job started is still up.
+    if kept["runners"].get(key) in runners:
         return kept["runners"][key]
     ports = frozenset().union(*(each.ports for each in group))
     if any(at[1:2] == ":" for each in group for at in each.places) or not ports or kept["tries"].get(key, 0) >= TRIES:

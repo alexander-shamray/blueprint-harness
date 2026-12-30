@@ -137,6 +137,15 @@ class WhoseTests(TakeCase):
             self.reads()
         self.assertEqual(ml.TRIES, len(self.made.asked))
 
+    def test_what_a_runner_that_is_gone_started_is_read_on_and_is_nobodys(self):
+        self.made.jobs, self.made.connected = {"shop": job("fix/a")}, {"shop": {500}}
+        sql = listed("sql", 0, ports=[500])
+        self.made.listed = [runner("shop", 0), sql]
+        self.reads()
+        self.assertNotIn("container:sql", [work["key"] for work in self.reads()["works"]])
+        self.made.listed = [sql]
+        self.assertIn("container:sql", [work["key"] for work in self.reads()["works"]])
+
     def test_the_last_who_held_a_container_stand_until_another_does(self):
         self.made.processes.update({11: ("testhost.exe", 0.0), 12: ("testhost.exe", 0.0)})
         self.made.listed, holders = [listed("sql", 0, ports=[500])], []
