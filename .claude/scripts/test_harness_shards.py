@@ -311,7 +311,9 @@ class TheRunnerRefusesRatherThanReportingAPass(unittest.TestCase):
             self.assertEqual(["test_dispatch_board.ParseTests"], [cls for _, cls in SHARD.slowest(work)])
 
     def test_the_serial_tail_leaves_each_class_its_time(self):
-        ids = [i for i in found() if SHARD.owner(i) in ("test_dispatch_board.ParseTests", "test_issue_decisions.Shapes")]
+        ids = [i for i in found() if SHARD.owner(i) in (
+            "test_dispatch_board.ParseTests",
+            "test_issue_decisions.Shapes")]
         with tempfile.TemporaryDirectory() as tmp:
             listing = Path(tmp) / "serial.ids"
             listing.write_text("\n".join(ids), encoding="utf-8")
@@ -951,7 +953,8 @@ class TheSlicesAreTheWholeSuiteOnce(unittest.TestCase):
     each test in exactly one, on every host's reading of one commit."""
 
     def ran(self, part, found_ids=None):
-        """The ids `discover_and_run` hands its workers under `--slice <part>`, and its status."""
+        """The ids `discover_and_run` hands its workers under `--slice <part>`, a slice's `(index, count)` or a span's
+        `(first, last, count)`, and its status."""
         handed = []
 
         def run_all(units, tail, _count, _facts):
@@ -963,7 +966,7 @@ class TheSlicesAreTheWholeSuiteOnce(unittest.TestCase):
                 mock.patch.object(SHARD, "heavy", contextlib.nullcontext), \
                 mock.patch.object(SHARD, "run_all", side_effect=run_all), \
                 contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as err:
-            status = SHARD.discover_and_run(part=part)
+            status = SHARD.discover_and_run(part=(part[0], *part) if len(part) == 2 else part)
         return status, handed, err.getvalue()
 
     def test_the_slices_runs_between_them_hold_every_discovered_test_once(self):
@@ -979,6 +982,17 @@ class TheSlicesAreTheWholeSuiteOnce(unittest.TestCase):
                     handed.extend(ids)
                 self.assertEqual(len(handed), len(set(handed)), "a test in two slices")
                 self.assertEqual(sorted(found()), sorted(handed))
+
+    def test_spans_of_slices_hold_every_discovered_test_once(self):
+        # Legs of unlike length: each runs what its slices would have, so spans that name each slice once lose nothing.
+        handed = []
+        for first, last in ((1, 5), (6, 10), (11, 12)):
+            status, ids, err = self.ran((first, last, 12))
+            self.assertEqual(0, status, err)
+            alone = [test_id for index in range(first, last + 1) for test_id in self.ran((index, 12))[1]]
+            self.assertEqual(sorted(alone), sorted(ids))
+            handed.extend(ids)
+        self.assertEqual(sorted(found()), sorted(handed))
 
     def test_one_slice_is_the_whole_suite(self):
         self.assertEqual([found()], SHARD.partition(found(), 1))
@@ -1049,9 +1063,17 @@ class TheSlicesAreTheWholeSuiteOnce(unittest.TestCase):
 
     def test_a_slice_is_read_as_one_based_index_over_count(self):
         for text, expected in (
-            ("1/1", (1, 1)),
-            ("2/3", (2, 3)),
-            ("3/3", (3, 3)),
+            ("1/1", (1, 1, 1)),
+            ("2/3", (2, 2, 3)),
+            ("3/3", (3, 3, 3)),
+            ("1-5/12", (1, 5, 12)),
+            ("2-2/3", (2, 2, 3)),
+            ("3-2/3", None),
+            ("0-2/3", None),
+            ("2-4/3", None),
+            ("1-/3", None),
+            ("1-2-3/3", None),
+            ("1/3\n", None),
             ("0/3", None),
             ("4/3", None),
             ("1/0", None),
@@ -1151,7 +1173,7 @@ class EachRunIsRecorded(unittest.TestCase):
             return 1
 
         lines = []
-        for args in (["--selective"], ["--slice", "2/3"], []):
+        for args in (["--selective"], ["--slice", "2/3"], ["--slice", "1-2/3"], []):
             with tempfile.TemporaryDirectory() as tmp:
                 path = Path(tmp) / "t.jsonl"
                 with mock.patch.dict("os.environ", {SHARD.harness_timings.ENV: str(path)}), \
@@ -1165,8 +1187,8 @@ class EachRunIsRecorded(unittest.TestCase):
             (line["script"], line["mode"], line["lock_wait"], line["exit"], line["tests"], line["classes"]))
         self.assertLessEqual({"repository", "branch", "commit", "wall", "at", "host"}, set(line))
         # A slice's seconds are a part's, so its mode keeps them apart from a whole run's in the report.
-        self.assertEqual(["selective", "slice 2/3", "whole"], [line["mode"] for line in lines])
-        self.assertEqual([(True, None), (False, (2, 3)), (False, None)], asked)
+        self.assertEqual(["selective", "slice 2/3", "slice 1-2/3", "whole"], [line["mode"] for line in lines])
+        self.assertEqual([(True, None), (False, (2, 2, 3)), (False, (1, 2, 3)), (False, None)], asked)
 
 
 class ARunOverAnUnchangedTreeIsSkipped(unittest.TestCase):
