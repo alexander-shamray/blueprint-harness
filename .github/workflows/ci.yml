@@ -68,10 +68,15 @@ jobs:
           PRIVATE_TARGETS: ${{ secrets.PRIVATE_TARGETS }}
         run: python -m harness_sync private-mask
 
-      # Over the public targets alone, so a failure prints whole.
-      - env:
+      # Over the public targets alone, so a failure prints whole. In two halves at once, by a suite name's last letter:
+      # one after the other they took 208 s, as long as a Windows slice.
+      - name: Test the sync tool, both halves at once
+        env:
           PRIVATE_TARGETS: '[]'
-        run: python -m unittest discover -s harness_sync/tests -t .
+        shell: python harness_sync/side_by_side.py {0}
+        run: |
+          python -m unittest discover -s harness_sync/tests -t . -p 'test_*[hty].py'
+          python -m unittest discover -s harness_sync/tests -t . -p 'test_*[!hty].py'
 
       # A failure over a private target's config quotes that config, so this public log takes the failed tests' names
       # and nothing else a suite says. They print as unittest spells them, which `main-red`'s recorder reads.
@@ -202,10 +207,11 @@ jobs:
   # for its fixture. Git's bash runs the steps on Windows, so the one script below serves all three; the Defender
   # switch and the move of TEMP, which only Windows has, run in PowerShell.
 
-  # Each host runs the suite as `slices` legs of `--slice <slice>/<slices>`, as many as keep one under four
-  # minutes; a system's entries name one count and the slices 1 to it, which `harness_sync/tests/test_legs.py` holds,
-  # and the runner refuses a slice set that drops or doubles a test. `payload-ubuntu`, `payload-windows` and
-  # `payload-macos` report the required contexts, which no slice does.
+  # Each host runs the suite as `slices` legs of `--slice <slice>/<slices>`, as many as keep one at about four minutes
+  # with its set-up, though one hosted Windows machine takes up to 1.7 times another's time. A run fills the 20 jobs
+  # GitHub runs at once for an account, so a slice more needs a job less. A system's entries name one count and the
+  # slices 1 to it, which `harness_sync/tests/test_legs.py` holds, and the runner refuses a slice set that drops or
+  # doubles a test. `payload-ubuntu`, `payload-windows` and `payload-macos` report the required contexts.
   payload-suites:
     name: payload-suites (${{ matrix.os }}, slice ${{ matrix.slice }} of ${{ matrix.slices }})
     strategy:
