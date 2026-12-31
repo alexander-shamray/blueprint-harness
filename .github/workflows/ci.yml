@@ -181,9 +181,9 @@ jobs:
   # for its fixture. Git's bash runs the steps on Windows, so the one script below serves all three; the Defender
   # switch and the move of TEMP, which only Windows has, run in PowerShell.
 
-  # Each host runs the suite as `slices` legs of `--slice <slice>/<slices>`, as many as keep one at about four minutes
+  # Each host runs the suite cut in `slices` parts, a leg one of them or a span, so that a leg takes about four minutes
   # with its set-up, though one hosted Windows machine takes up to 1.7 times another's time. An account runs only so
-  # many jobs at once, so a slice more needs a job less. A system's entries name one count and each slice of it once,
+  # many jobs at once, so a leg more needs a job less. A system's entries name one count and each slice of it once,
   # which `harness_sync/tests/test_legs.py` holds, and the runner refuses a slice set that drops or doubles a test.
   # `payload-ubuntu`, `payload-windows` and `payload-macos` report the required contexts.
   payload-suites:
