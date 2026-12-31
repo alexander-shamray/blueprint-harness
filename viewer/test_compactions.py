@@ -7,11 +7,11 @@ import shutil
 import unittest
 from datetime import datetime, timedelta, timezone
 
-import conduct_board
 from viewer import read_journal, search_index, test_page_memory as pages
 from viewer.test_page_touch import InParts
 from viewer.cases import RUN, SESSION, Case, ScriptCase, called, said
 from viewer.whole_page import whole as whole_page
+import conduct_board
 
 SUMMARY = "This session is being continued from a previous conversation that ran out of context."
 RELOAD = "(Reload of /ship: nothing was run. Below is the text loaded earlier in this conversation.)\n\nTake the tree"
