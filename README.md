@@ -1125,6 +1125,44 @@ and how many of those were on a head replaced later, and the time from the pull
 request's opening to its merge. A run ended with its session has no time and is
 counted without one.
 
+The shard runner's whole runs are an upper bound: any command that names the
+runner without `--selective`, its `--help` included, counts as one.
+
+### Before and after the fewer waits and runs
+
+#1758 had a review round wait for no checks and rerun only the suites its fix
+reaches (#1746), and it reached this root by the sync that merged on
+2026-12-28 at 09:27 UTC. The ten sessions before are those in its description;
+the ten after are the newest on 2026-12-31, by `--project
+'C--dev-ashamray-blueprint-harness*' --since 2026-12-29 --until 2026-12-30
+--last 10`.
+
+| | Ten before | Ten after |
+|---|---|---|
+| Waits on checks, and those on a replaced head | 23, 14 | 11, 1 |
+| Waits a session, median and p90 | 2 and 4 | 1 and 1 |
+| Suite runs a session, median and p90 | 14 and 19 | 4.5 and 8 |
+| Opening to merge, median and p90 | 20.5 and 65.0 min | 10.9 and 24.5 min |
+
+The ten after are small: three are syncs, which run no suite here, and the
+median pull request changed 70 lines against about 580. So every session that
+merged is set out by the lines its pull request changed, syncs left out: 131
+that started from 2026-12-25 until #1758 was measured, and 37 after its sync.
+
+| Lines changed | Sessions | Suite runs, median | Hours in them, mean | Waits, mean | Opening to merge, median |
+|---|---|---|---|---|---|
+| Under 150 | 48, then 16 | 4, then 3.5 | 0.14, then 0.14 | 1.7, then 1.2 | 14.1, then 10.4 min |
+| 150 to 599 | 59, then 10 | 10, then 10 | 0.40, then 0.30 | 2.5, then 1.9 | 24.7, then 15.8 min |
+| 600 and more | 24, then 11 | 15.5, then 16 | 0.59, then 0.35 | 3.0, then 1.7 | 37.7, then 25.9 min |
+
+- **The waits fell** at every size, and those on a head replaced later from
+  166 of 304 to 20 of 57.
+- **The suite runs did not become fewer** for a change of the same size. The
+  fall between the two tens is the size of their pull requests.
+- **The time to merge fell** at every size, but not by this change alone: CI's
+  long steps ran side by side from the same day (#1748), and suites could run
+  in WSL (#1761), which shortens the hours too.
+
 ## Counting lines
 
 ```bash
