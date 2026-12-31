@@ -190,6 +190,14 @@ class Shapes(unittest.TestCase):
             f"Intro\n\n## Owner decisions\n\n{first}\n{second}\n\n## Notes\n\nTail\n",
         )
 
+    def test_an_entry_in_a_section_above_the_sync_footer_goes_above_it_too(self):
+        first, second = "- 2026-11-01: Q: q A: a", "- 2026-11-02: Q: r A: b"
+        for held, written in (("", f"\n{second}\n"), (f"\n{first}\n", f"\n{first}\n{second}\n")):
+            with self.subTest(held=held):
+                self.assertEqual(
+                    f"Intro\n\n## Owner decisions\n{written}\n{ID.FOOTER}.\n",
+                    ID.append_decision(f"Intro\n\n## Owner decisions\n{held}\n{ID.FOOTER}.\n", second))
+
     def test_a_heading_inside_a_fence_does_not_end_the_section(self):
         first, second = "- 2026-11-01: Q: q A: a", "- 2026-11-02: Q: r A: b"
         for fence, closer in (("```", "```"), ("~~~~", "~~~~~"), ("```sh", "```")):

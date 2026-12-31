@@ -950,13 +950,20 @@ class ListTests(SyncCase):
             self.assertEqual(code, self.cli("land-copies", "20261230-010000")[0])
 
     def test_list_accepts_both_footer_shapes_only(self):
+        section = "## Owner decisions\n\n- 2026-12-31: Q: q A: a\n- 2026-12-31 (holds): Q: r A: b\n"
         cases = (
             (f"x\n\n{sync_pr.FOOTER}.\n", True),
             (f"x\r\n\r\n{sync_pr.FOOTER}, in run {RUN_URL}.\r\n", True),
             (f"x\n\n{sync_pr.FOOTER}, in run .\n", False),
             (f"x\n\n{sync_pr.FOOTER} in run {RUN_URL}.\n", False),
             (f"x\n\n{sync_pr.FOOTER}\n", False),
-            (f"{sync_pr.FOOTER}.\nmore\n", False))
+            (f"{sync_pr.FOOTER}.\nmore\n", False),
+            (f"{sync_pr.FOOTER}.\n\n{section}", True),
+            (f"{sync_pr.FOOTER}.\n\n{section}\nmore\n", False),
+            (f"{sync_pr.FOOTER}.\nmore\n\n{section}", False),
+            (f"{sync_pr.FOOTER}.\n\n{section}\n## Notes\n", False),
+            (f"{sync_pr.FOOTER}.\n\n{section}\n{section}", False),
+            (f"x\n\n{section}", False))
         for body, ok in cases:
             with self.subTest(body):
                 self.gh.prs = [self.row(5, body=body)]
@@ -1665,7 +1672,7 @@ class TheScriptPrintsWhatAnAnsiStreamCannot(unittest.TestCase):
             scripts = root / ".claude" / "scripts"
             scripts.mkdir(parents=True)
             here = Path(__file__).resolve().parent
-            for script in ("sync_pr.py", "dispatch_board.py", "gh_limit.py"):
+            for script in ("sync_pr.py", "dispatch_board.py", "gh_limit.py", "issue_decisions.py"):
                 shutil.copy(here / script, scripts / script)
             (root / ".harness").mkdir()
             (root / ".harness" / "config.json").write_text(json.dumps({"local": ["tools/**"]}), encoding="utf-8")
