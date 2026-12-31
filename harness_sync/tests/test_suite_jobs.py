@@ -14,7 +14,7 @@ from fnmatch import fnmatchcase
 from pathlib import Path
 
 from harness_sync.tests.test_ci_suites import loaded
-from harness_sync.tests.test_legs import _legs, ran as slices_of
+from harness_sync.tests.test_legs import LEGS, _legs, ran as slices_of
 from harness_sync.tests.test_main_red_job import _jobs
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -61,7 +61,7 @@ def ran_by(jobs: dict[str, str]) -> dict[tuple[str, str], list[str]]:
     A host's slices of the helpers count once together, as `test_legs.py` holds them to be the whole, each once."""
     found: dict[tuple[str, str], list[str]] = {}
     for name, job in jobs.items():
-        for leg in _legs() if name == "payload-suites" else [{}]:
+        for leg in _legs(name) if name in LEGS else [{}]:
             for step in re.split(r"^(?=      - )", job + "\n", flags=re.M)[1:]:
                 lines = [line for line in (judge.value(step, "run") or "").split("\n")
                          if "unittest" in line or "shard-harness-suite" in line]
@@ -70,7 +70,7 @@ def ran_by(jobs: dict[str, str]) -> dict[tuple[str, str], list[str]]:
                 if judge.value(step, "continue-on-error"):
                     raise AssertionError(f"{name} forgives a step that runs suites")
                 at = (judge.value(step, "working-directory") or ".").replace(RENDERED, "rendered")
-                where = f"{name} ({leg['os']})" if leg else name
+                where = f"payload-suites ({leg['os']})" if leg else name
                 for line in map(str.strip, lines):
                     if line == AGAIN:
                         continue
@@ -190,7 +190,9 @@ class ALastJobPassesForItsParts(unittest.TestCase):
     """The required context no job that tests reports: the ruleset hears a part only through it. `sync-tool` tests and
     reports itself."""
 
-    PARTS = {"payload-ubuntu": ["payload-suites", "payload-viewer"]}
+    PARTS = {
+        "payload-macos": ["payload-suites", "payload-suites-last"],
+        "payload-ubuntu": ["payload-suites", "payload-viewer"]}
 
     def setUp(self) -> None:
         self.jobs = _jobs()
@@ -201,12 +203,12 @@ class ALastJobPassesForItsParts(unittest.TestCase):
                 self.assertIn(f"    needs: [{', '.join(parts)}]\n", self.jobs[name])
                 self.assertIn("    if: always()\n", self.jobs[name])
                 self.assertIn("NEEDS: ${{ toJSON(needs) }}\n", self.jobs[name])
-        self.assertIn("    name: payload-suites (ubuntu-latest)\n", self.jobs["payload-ubuntu"])
+                self.assertIn(f"    name: payload-suites ({name.split('-')[1]}-latest)\n", self.jobs[name])
         # Under its id, and never skipped, which passes a required check: it waits for no job and has no condition.
         self.assertNotRegex(self.jobs["sync-tool"], r"(?m)^    (?:name|if|needs):")
 
     def test_every_job_that_runs_a_suite_is_a_part(self) -> None:
-        testing = {re.split(r"[ ,]", job)[0] for jobs in ran_by(self.jobs).values() for job in jobs}
+        testing = {name for name, job in self.jobs.items() if SHARDS in job or ran_by({name: job})}
         self.assertEqual(testing, {"sync-tool", *(part for parts in self.PARTS.values() for part in parts)})
 
     def test_a_part_that_did_not_succeed_is_no_pass(self) -> None:

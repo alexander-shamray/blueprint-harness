@@ -28,11 +28,15 @@ def strangers_issues(title: str) -> list[dict[str, object]]:
 
 
 def _jobs(workflow: Path = CI) -> dict[str, str]:
-    """Each job's text by id, with its comment lines left out."""
+    """Each job's text by id, with its comment lines left out and the steps an alias repeats written out."""
     text = workflow.read_text(encoding="utf-8").split("\njobs:\n", 1)[1]
     code = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
     parts = re.split(r"^  ([\w-]+):$", code, flags=re.MULTILINE)
-    return dict(zip(parts[1::2], parts[2::2]))
+    jobs = dict(zip(parts[1::2], parts[2::2]))
+    steps = {name: "    steps:\n" + lines for text in jobs.values()
+             for name, lines in re.findall(r"^    steps: &([\w-]+)\n((?:      .*\n|\n)*)", text + "\n", re.MULTILINE)}
+    repeat = re.compile(r"^    steps: \*([\w-]+)$", re.MULTILINE)
+    return {ident: repeat.sub(lambda alias: steps[alias[1]].rstrip("\n"), text) for ident, text in jobs.items()}
 
 
 class TheJobHearsEveryOtherJob(unittest.TestCase):
