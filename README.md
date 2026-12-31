@@ -1448,8 +1448,9 @@ first Ubuntu leg runs the gate suites too. No leg reports a required check: the
 `payload-macos` and `payload-windows` jobs report `payload-suites
 (macos-latest)` and `payload-suites (windows-latest)` over the legs, and
 `payload-ubuntu` reports `payload-suites (ubuntu-latest)` over the legs and
-the `payload-viewer` job. The legs are one result to all three, so a red leg of any host
-turns each of them red. Each leg uploads the times its run recorded as the
+the `payload-viewer` job. The legs of `payload-suites` are one result to all three, so a
+red one of any host turns each of them red, while the short macOS leg turns
+only `payload-macos` red. Each leg uploads the times its run recorded as the
 `harness-timings-<os>-slice-<i>-of-<n>` artefact, which
 `harness_timings.py report` reads and `py -3.14 -m harness_sync suite-seconds
 --write` renews `suite-seconds.json`, the seconds the slices are cut by, from
