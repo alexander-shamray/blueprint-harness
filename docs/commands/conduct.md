@@ -520,8 +520,12 @@ counts the ready groups that overlap neither a running group nor one another:
   this run already does not count. Nor does one while the last survey shows a
   red `main` there, or once the night has begun a group the listener has not
   judged it against. The sync goes first, so a ready group that shares a file
-  with it is not counted beside it. `status` says `<step> <repo>'s open sync
-  #<n> waits for a seat`. The sync's own checks are not read, since the night
+  with it is not counted beside it, and `status` says `<step> <repo>'s open sync
+  #<n> waits for a seat`. Where it would hold back more than one group, the
+  groups' own count stands, the sync has its seat among theirs and `status` does
+  not name it. The raise ends the night's `watch`, and the night then looks for
+  the sync; one whose `/dispatch` is a harness sync behind that looks only as an
+  executor ends. The sync's own checks are not read, since the night
   launches it without them. Nor is a group of the night's that waits only to
   merge, which goes before the sync: the seat then stands for those minutes.
 
