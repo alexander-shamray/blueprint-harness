@@ -49,19 +49,24 @@ class ALineEach(unittest.TestCase):
         with tempfile.TemporaryDirectory() as home:
             script = Path(home) / "step"
             script.write_text("a\nb\nc\nd\ne\n", encoding="utf-8")
-            on, most, held = 0, [], threading.Lock()
+            on, most, held, full, bound = 0, [], threading.Lock(), threading.Event(), 0
 
             def ran(line: str) -> tuple[str, int, float, bytes]:
                 nonlocal on
                 with held:
                     on += 1
                     most.append(on)
+                    if on == bound:
+                        full.set()
+                # Held until as many are on as may be, so a slow machine starts them late and loses none.
+                full.wait(30)
                 time.sleep(0.05)
                 with held:
                     on -= 1
                 return line, 0, 0.0, b""
             for processors, bound in ((3, 3), (1, 2), (64, 5)):
                 most.clear()
+                full.clear()
                 with self.subTest(processors=processors), mock.patch.object(side_by_side, "ran", ran), \
                         mock.patch.object(side_by_side.os, "cpu_count", return_value=processors), \
                         mock.patch("builtins.print"), mock.patch.object(side_by_side.sys, "stdout"):
