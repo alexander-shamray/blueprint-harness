@@ -131,14 +131,30 @@ LIMIT_PARTED='
     for (i = 1; i <= lines; i++) print "T " text[i]
   }'
 
+# `hold_said`: sets the caller's `held` to a new empty file, for what a call says on stderr. Git Bash's `/tmp` is the
+# user's own, so there the shell makes the file itself and no `mktemp` starts, two of which were near a quarter of a
+# read's time on Windows; held-output.sh argues the checks. Every other host, Cygwin among them, keeps `mktemp`.
+hold_said() {
+  case "$OSTYPE${MSYSTEM:+ msys}" in
+    msys* | "cygwin msys")
+      held="/tmp/gh-read.$BASHPID.$RANDOM$RANDOM"
+      set -C
+      { [ ! -e "$held" ] && [ ! -L "$held" ] && : > "$held" && [ -f "$held" ] && [ -O "$held" ] &&
+        [ ! -L "$held" ]; } 2> /dev/null || held=$(mktemp) || { set +C; return 1; }
+      set +C ;;
+    *) held=$(mktemp) ;;
+  esac
+}
+
 # `counted_gh <seconds> <argument>...`: a bounded call of gh, its answers noted and its debug output left out. A call
 # the limit refused prints the limit's own line alone and returns LIMIT_CODE.
 counted_gh() {
-  local seconds="$1" rc=0 held line till="" said="" read heard
+  local seconds="$1" rc=0 held line till="" said="" read heard=""
   shift
-  held=$(mktemp) || return 1
+  hold_said || return 1
   GH_DEBUG=api bounded_call "$seconds" gh "$@" 2> "$held" || rc=$?
-  heard=$(awk -v rc="$rc" "$LIMIT_PARTED" "$held")
+  # A call that said nothing has nothing to part.
+  [ ! -s "$held" ] || heard=$(awk -v rc="$rc" "$LIMIT_PARTED" "$held")
   # A heredoc, since a hook sources this file into macOS's `sh`, whose POSIX mode reads no process substitution.
   while IFS= read -r line; do
     case "$line" in
@@ -224,7 +240,7 @@ dropped() {
 tried() {
   local name="$1" held said out rc pause IFS=$' \t\n'
   shift
-  held=$(mktemp) || return 1
+  hold_said || return 1
   for pause in $GH_READ_PAUSES last; do
     rc=0
     out=$("$@" 2> "$held"; rc=$?; printf x; exit "$rc") || rc=$?
@@ -262,7 +278,7 @@ NETWORK_DROPPED=0
 gh_write() {
   local rc=0 held said
   NETWORK_DROPPED=0
-  held=$(mktemp) || return 1
+  hold_said || return 1
   gh_once "$@" 2> "$held" || rc=$?
   said=$(< "$held")
   rm -f -- "$held"
