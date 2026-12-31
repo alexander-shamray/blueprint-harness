@@ -5,7 +5,7 @@ Apart from `test_main_red_retry.py`, whose simulator it runs on, so that CI runs
 
 import unittest
 
-from harness_sync.tests.test_main_red_retry import BOT, RED_AT, Simulated, issue, run
+from harness_sync.tests.test_main_red_retry import BOT, RED_AT, Simulated, run
 
 
 class ANewerGreenPushRunCloses(Simulated):

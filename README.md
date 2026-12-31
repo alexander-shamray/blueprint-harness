@@ -1319,11 +1319,12 @@ A picture this file links is a line of `PICTURES`, which
 addresses are invented, in the script and, for the graph of 100 tasks, in
 `test_page_graph.py`: nothing of a real run goes into them.
 
-`harness_sync/tests/test_main_red_retry.py` takes some ten to fifteen minutes on
-Windows and is not hung: each call its simulated GitHub answers starts several
-processes in Git Bash, which Linux does in a fraction of the time. A run of its
-classes at once, each as `py -3.14 -m unittest
-harness_sync.tests.test_main_red_retry.<class>`, ends in about six.
+`harness_sync/tests/test_main_red_retry.py` and `test_main_red_retry_push.py`
+beside it take some twenty minutes on Windows between them and are not hung:
+each call their simulated GitHub answers starts several processes in Git Bash,
+which Linux does in a fraction of the time. In three parts at once, the second
+file and the first's classes in two halves, each class as `py -3.14 -m unittest
+harness_sync.tests.test_main_red_retry.<class>`, they end in about seven.
 
 ### The viewer's parts
 
