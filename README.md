@@ -69,14 +69,14 @@ with and why, each line with its owner.
 - `IMPORT.md` — the backend commit the payload was taken from, and which file
   went to the payload and which stayed in backend, with the reason for each.
 - `.github/workflows/ci.yml` — `sync-tool-suites`, this repository's own
-  suites and checks, and `sync-tool-viewer` and `sync-tool-viewer-rest`, the
-  viewer's in two parts by a name's last letter, over which
+  suites and checks, and `sync-tool-viewer`, the
+  viewer's in two halves at once, by a name's last letter, over which
   `sync-tool` reports; and `payload-suites`, which applies the payload to a
   worktree of the commit and runs the payload's suites there, with
-  `payload-viewer` and `payload-viewer-rest`, which run the viewer's in such a tree. What is required on
+  `payload-viewer`, which runs the viewer's in such a tree. What is required on
   `main` is the last jobs that report over them (*Changes*). Every host
   runs the whole `.claude/scripts` suite, Ubuntu across two
-  `--slice` legs, macOS across three and Windows across six; the gates run on
+  `--slice` legs, macOS across three and Windows across eight; the gates run on
   Linux, and Windows adds the comment gate's suite for its fixture. A pull
   request that reaches nothing the windows and macos legs test skips their
   test steps and still reports the check, and so does a push or a guard whose
@@ -1436,20 +1436,20 @@ interactive shell survives it, and the clone is removed either way.
 The job's legs run that suite through
 `.claude/scripts/shard-harness-suite.py` instead, which a local run can too;
 its `--selective` runs only the classes the branch reaches. Ubuntu runs it as
-two legs, macOS as three and Windows as six, `--slice <i>/<n>` of it, and the
+two legs, macOS as three and Windows as eight, `--slice <i>/<n>` of it, and the
 first Ubuntu leg runs the gate suites too. No leg reports a required check: the
 `payload-macos` and `payload-windows` jobs report `payload-suites
 (macos-latest)` and `payload-suites (windows-latest)` over the legs, and
 `payload-ubuntu` reports `payload-suites (ubuntu-latest)` over the legs and
-the two `payload-viewer` jobs. The legs are one result to all three, so a red leg of any host
+the `payload-viewer` job. The legs are one result to all three, so a red leg of any host
 turns each of them red. Each leg uploads the times its run recorded as the
 `harness-timings-<os>-slice-<i>-of-<n>` artefact, which
 `harness_timings.py report` reads and `py -3.14 -m harness_sync suite-seconds
 --write` renews `suite-seconds.json`, the seconds the slices are cut by, from
 (`docs/harness-boundaries.md`, *The suite's shard runner*).
 
-The `payload-viewer` jobs run the viewer suite in such a tree too, as the line
-under *Tests* runs it here and the `sync-tool-viewer` jobs in CI: the viewer imports
+The `payload-viewer` job runs the viewer suite in such a tree too, as the line
+under *Tests* runs it here and the `sync-tool-viewer` job in CI: the viewer imports
 `dispatch_board` and `dispatch_run` from the root beside it, a sync behind the
 payload, so only the rendered tree shows a payload change that breaks it, and
 only this one what breaks the viewer the owner runs.
@@ -1821,8 +1821,8 @@ direct pushes are refused, and nobody bypasses it. Eight checks must pass:
 `sync-tool` and `payload-suites` on its three hosts (`ubuntu-latest`,
 `windows-latest`, `macos-latest`) from `ci.yml`, each a last job that runs no
 suite and is green only where every job it needs passed: `sync-tool` over
-`sync-tool-suites` and the two `sync-tool-viewer` jobs, `payload-ubuntu` over the
-slices and the two `payload-viewer` jobs, `payload-windows` and `payload-macos` over the slices; and
+`sync-tool-suites` and `sync-tool-viewer`, `payload-ubuntu` over the
+slices and `payload-viewer`, `payload-windows` and `payload-macos` over the slices; and
 `commit-gate`, `closure-gate` and `harness-drift` from the workflows the root
 renders, and `rulesets` from `rulesets.yml`.
 
