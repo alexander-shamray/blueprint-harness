@@ -182,10 +182,10 @@ jobs:
   # switch and the move of TEMP, which only Windows has, run in PowerShell.
 
   # Each host runs the suite as `slices` legs of `--slice <slice>/<slices>`, as many as keep one at about four minutes
-  # with its set-up, though one hosted Windows machine takes up to 1.7 times another's time. An account runs
-  # only so many jobs at once, five of them on macOS, so a slice more needs a job less. A system's entries name one count and the
-  # slices 1 to it, which `harness_sync/tests/test_legs.py` holds, and the runner refuses a slice set that drops or
-  # doubles a test. `payload-ubuntu`, `payload-windows` and `payload-macos` report the required contexts.
+  # with its set-up, though one hosted Windows machine takes up to 1.7 times another's time. An account runs only so
+  # many jobs at once, so a slice more needs a job less. A system's entries name one count and each slice of it once,
+  # which `harness_sync/tests/test_legs.py` holds, and the runner refuses a slice set that drops or doubles a test.
+  # `payload-ubuntu`, `payload-windows` and `payload-macos` report the required contexts.
   payload-suites:
     name: payload-suites (${{ matrix.os }}, slice ${{ matrix.slice }} of ${{ matrix.slices }})
     strategy:
@@ -198,15 +198,17 @@ jobs:
           - os: ubuntu-latest
             slice: 2
             slices: 2
+          # An account runs five macOS jobs at once and two runs ask for six. Two long legs and a short one, each a span
+          # of slices, let four long and one short fit, and the last leg waits out a short one where it can.
           - os: macos-latest
-            slice: 1
-            slices: 3
+            slice: 1-5
+            slices: 12
           - os: macos-latest
-            slice: 2
-            slices: 3
+            slice: 6-10
+            slices: 12
           - os: macos-latest
-            slice: 3
-            slices: 3
+            slice: 11-12
+            slices: 12
           - os: windows-latest
             slice: 1
             slices: 8

@@ -14,7 +14,7 @@ from fnmatch import fnmatchcase
 from pathlib import Path
 
 from harness_sync.tests.test_ci_suites import loaded
-from harness_sync.tests.test_legs import _legs
+from harness_sync.tests.test_legs import _legs, ran as slices_of
 from harness_sync.tests.test_main_red_job import _jobs
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -75,7 +75,7 @@ def ran_by(jobs: dict[str, str]) -> dict[tuple[str, str], list[str]]:
                     if line == AGAIN:
                         continue
                     if line == SHARDS:
-                        if leg["slice"] == "1":
+                        if 1 in slices_of(leg):
                             found.setdefault((f"{at}/.claude/scripts", "test_*.py"), []).append(where)
                         continue
                     read = (f"{at}/.github/*", "test*.py") if line == GATE_LOOP else judge.discovered(line, at, False)

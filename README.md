@@ -76,7 +76,7 @@ with and why, each line with its owner.
   `main` is `sync-tool` and the last jobs that report over the others
   (*Changes*). Every host
   runs the whole `.claude/scripts` suite, Ubuntu across two
-  `--slice` legs, macOS across three and Windows across eight; the gates run on
+  `--slice` legs, macOS across two long ones and a short one, and Windows across eight; the gates run on
   Linux, and Windows adds the comment gate's suite for its fixture. A pull
   request that reaches nothing the windows and macos legs test skips their
   test steps and still reports the check, and so does a push or a guard whose
@@ -1436,7 +1436,9 @@ interactive shell survives it, and the clone is removed either way.
 The job's legs run that suite through
 `.claude/scripts/shard-harness-suite.py` instead, which a local run can too;
 its `--selective` runs only the classes the branch reaches. Ubuntu runs it as
-two legs, macOS as three and Windows as eight, `--slice <i>/<n>` of it, and the
+two legs, macOS as three and Windows as eight, `--slice <i>/<n>` of it, a macOS
+leg a span of them, `<i>-<j>/<n>`, two long and one short, since an account runs
+five macOS jobs at once and two pull requests' runs ask for six. The
 first Ubuntu leg runs the gate suites too. No leg reports a required check: the
 `payload-macos` and `payload-windows` jobs report `payload-suites
 (macos-latest)` and `payload-suites (windows-latest)` over the legs, and

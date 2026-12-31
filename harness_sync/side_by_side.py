@@ -1,5 +1,4 @@
-"""A workflow step's `shell` that runs the lines of its script at once, as `python harness_sync/side_by_side.py {0}`,
-as many as there are processors, in the script's order.
+"""A workflow step's `shell` that runs its script's lines at once, one a processor, as `python <this file> {0}`.
 
 A suite's line stays a plain one, which the tests of which job runs which suite read. Each line's output is printed
 whole when it ends. Every line runs to its end, and one that failed fails the step.
