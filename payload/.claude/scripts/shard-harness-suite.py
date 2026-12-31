@@ -275,12 +275,18 @@ def partition(found, count):
 
 
 def slice_of(text):
-    """`(index, count)` from `i/N`, one-based, or None for anything else."""
-    index, sep, count = text.partition("/")
-    if not (sep and index.isdigit() and count.isdigit() and index.isascii() and count.isascii()):
+    """`(first, last, count)` from `i/N` or `i-j/N`, one-based, or None for anything else."""
+    read = re.fullmatch(r"(\d+)(?:-(\d+))?/(\d+)", text, re.ASCII)
+    if read is None:
         return None
-    index, count = int(index), int(count)
-    return (index, count) if 1 <= index <= count else None
+    first, last, count = int(read[1]), int(read[2] or read[1]), int(read[3])
+    return (first, last, count) if 1 <= first <= last <= count else None
+
+
+def slice_name(part):
+    """A part as `slice_of` reads it."""
+    first, last, count = part
+    return f"{first}/{count}" if first == last else f"{first}-{last}/{count}"
 
 
 def unplaced(found, phases):
@@ -764,7 +770,8 @@ def main(argv):
     if argv[1:] not in ([], ["--selective"]) and part is None:
         print(
             "usage: shard-harness-suite.py [--selective]        (the whole suite, or what the change reaches)\n"
-            "       shard-harness-suite.py --slice <i>/<N>      (slice i of the whole suite cut N ways, 1 <= i <= N)",
+            "       shard-harness-suite.py --slice <i>/<N>      (slice i of the whole suite cut N ways, 1 <= i <= N)\n"
+            "       shard-harness-suite.py --slice <i>-<j>/<N>  (slices i to j of it, as one run)",
             file=sys.stderr)
         return 2
 
@@ -772,7 +779,7 @@ def main(argv):
     # one may wait a whole suite, and a plan made before the wait would deal
     # the tree as it was, leaving a test added meanwhile in no unit at all.
     selective = argv[1:] == ["--selective"]
-    mode = "selective" if selective else f"slice {part[0]}/{part[1]}" if part else "whole"
+    mode = "selective" if selective else f"slice {slice_name(part)}" if part else "whole"
     facts = {"script": HERE.name, "mode": mode}
     # Asked before the lock too, since a run with nothing to do has no reason to wait for another's.
     now = None if part else standing()
@@ -895,12 +902,12 @@ def selection(found, green=None, facts=None):
 
 
 def sliced(found, part):
-    """The ids slice `part` runs of `found`, or None, said, when the slices do not cover `found` or this one is empty.
+    """The ids `part`, a slice or a span, runs of `found`, or None, said, when the slices lose any or it is empty.
 
     Every slice checks that all of them hold `found` exactly once, since a slice can see only its own ids run, and an
     empty slice refuses rather than reporting a pass over nothing.
     """
-    index, count = part
+    first, last, count = part
     slices = partition(found, count)
     missing, extra = unplaced(found, [("slice", ids) for ids in slices])
     if missing or extra:
@@ -909,16 +916,17 @@ def sliced(found, part):
             f"{missing[:5]}, {len(extra)} in more than one {extra[:5]}",
             file=sys.stderr)
         return None
-    mine = slices[index - 1]
+    held = {test_id for ids in slices[first - 1:last] for test_id in ids}
+    mine = [test_id for test_id in found if test_id in held]
     if not mine:
         print(
-            f"shard-harness-suite.py: slice {index}/{count} holds no test, since the suite has fewer units than "
+            f"shard-harness-suite.py: slice {slice_name(part)} holds no test, since the suite has fewer units than "
             f"{count}. Refusing the run rather than reporting a pass over nothing.",
             file=sys.stderr)
         return None
     print(
-        f"shard-harness-suite.py: slice {index}/{count}: {len(mine)} of {len(found)} tests; the other "
-        f"{count - 1} slice(s) run the rest",
+        f"shard-harness-suite.py: slice {slice_name(part)}: {len(mine)} of {len(found)} tests; the other "
+        f"{count - 1 - last + first} slice(s) run the rest",
         flush=True)
     return mine
 

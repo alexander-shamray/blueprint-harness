@@ -4626,11 +4626,13 @@ sees only its own part run, so the claim that the parts are the suite is
 checked on every host before anything runs: each test in exactly one part,
 or the run refuses. A part left empty, with N above the suite's unit count,
 refuses too, rather than reporting a pass over nothing, and `--slice` takes
-no `--selective` beside it. `test_harness_shards.py` holds the union of what
+no `--selective` beside it. `--slice i-j/N` runs slices i to j as one part, for
+legs of unlike length, as where a system's job limit leaves one of two runs'
+legs waiting: it waits less behind a short one. `test_harness_shards.py` holds the union of what
 the N parts hand their workers to discovery, and a workflow that splits a leg
-lists the slices 1 to N of one N, which `blueprint-harness` holds its own CI
+names each of the slices 1 to N of one N once, which `blueprint-harness` holds its own CI
 to by a test of the workflow. A part's line in the timings
-records its mode as `slice i/N`, apart from a whole run's.
+records its mode as `slice i/N`, or `slice i-j/N`, apart from a whole run's.
 
 **Each run leaves one line of how long it took.** `harness_timings.py` appends
 it to `%LOCALAPPDATA%/blueprint-harness/timings.jsonl`, or
