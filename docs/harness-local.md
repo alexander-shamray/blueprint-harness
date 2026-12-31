@@ -23,12 +23,12 @@ but for those its *What the user's settings load* holds.
 
 ## Ship checks
 
-None. CI runs every check the repository has: `sync-tool-suites` over
+None. CI runs every check the repository has: `sync-tool` over
 `harness_sync/`, the payload's issue forms and, by `actionlint` with
-`shellcheck`, the payload's workflows, the `sync-tool-viewer` job over `viewer/`,
+`shellcheck`, the payload's workflows, and over `viewer/`,
 `payload-suites` and the `payload-viewer` job over the payload applied to a
-worktree, and the gates the sync renders. `sync-tool` and
-`payload-suites (ubuntu-latest)` run nothing of their own: each is green only
+worktree, and the gates the sync renders. `payload-suites (ubuntu-latest)` runs
+nothing of its own: it is green only
 where every job it needs passed, and `harness_sync/tests/test_suite_jobs.py`
 holds which job runs which suite.
 

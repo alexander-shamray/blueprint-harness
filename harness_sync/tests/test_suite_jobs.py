@@ -25,10 +25,10 @@ HELPERS = [f"payload-suites ({system})" for system in ("macos-latest", "ubuntu-l
 GATES = "payload-suites (ubuntu-latest), slice 1"
 # The jobs each directory's suites run in; the helpers' run in every slice of a host together, the gates' in one.
 MEANT = {
-    "harness_sync/tests": ["sync-tool-suites"],
-    "measure": ["sync-tool-suites"],
-    "setup": ["sync-tool-suites"],
-    "tools/ci-runner": ["sync-tool-suites"],
+    "harness_sync/tests": ["sync-tool"],
+    "measure": ["sync-tool"],
+    "setup": ["sync-tool"],
+    "tools/ci-runner": ["sync-tool"],
     "rendered/.claude/scripts": HELPERS,
     "rendered/.github/*": [GATES],
     "rendered/.github/comment-gate": [GATES, "payload-suites (windows-latest), slice 1"]}
@@ -97,7 +97,7 @@ def wanted(ran: dict[tuple[str, str], list[str]], path: str) -> tuple[list[str],
     jobs = [job for (where, pattern), names in ran.items() if where in at and fnmatchcase(file, pattern)
             for job in names]
     if directory == "viewer":
-        return sorted(jobs), ["payload-viewer", "sync-tool-viewer"]
+        return sorted(jobs), ["payload-viewer", "sync-tool"]
     return sorted(jobs), sorted(MEANT.get(directory, MEANT[every_gate] if every_gate in at else []))
 
 
@@ -130,15 +130,16 @@ class EverySuiteRunsWhereItIsMeantTo(unittest.TestCase):
     def test_a_suite_taken_out_of_a_job_or_run_twice_is_seen(self) -> None:
         # The positive control: each edit is one a split could make.
         line = "      - run: python -m unittest discover -s measure -t .\n"
-        self.assertIn(line, self.jobs["sync-tool-suites"])
+        self.assertIn(line, self.jobs["sync-tool"])
         for job, before, after, path in (
-            ("sync-tool-suites", line, "", "measure/test_x.py"),
-            ("sync-tool-viewer", "discover -s viewer", "discover -s measure", "viewer/test_y.py"),
-            ("sync-tool-viewer", "discover -s viewer", "discover -s measure", "measure/test_y.py"),
-            ("sync-tool-viewer", "[!gy]", "[!y]", "viewer/test_page_g.py"),
-            ("sync-tool-viewer", "[gy]", "[y]", "viewer/test_page_g.py"),
-            ("sync-tool-suites", "[!hty]", "[!ht]", "harness_sync/tests/test_y.py"),
-            ("sync-tool-suites", "[hty]", "[ht]", "harness_sync/tests/test_y.py"),
+            ("sync-tool", line, "", "measure/test_x.py"),
+            ("sync-tool", "discover -s viewer", "discover -s measure", "viewer/test_y.py"),
+            ("sync-tool", "discover -s viewer", "discover -s measure", "measure/test_y.py"),
+            ("sync-tool", "[!gsy]", "[!sy]", "viewer/test_page_g.py"),
+            ("sync-tool", "test_page_*s.py", "test_page_*z.py", "viewer/test_page_s.py"),
+            ("sync-tool", "[gy]", "[y]", "viewer/test_page_g.py"),
+            ("sync-tool", "[!hty]", "[!ht]", "harness_sync/tests/test_y.py"),
+            ("sync-tool", "[hty]", "[ht]", "harness_sync/tests/test_y.py"),
             ("payload-suites", " && matrix.slice == 1\n", "\n", "payload/.github/commit-gate/test_x.py"),
             (
                 "payload-suites",
@@ -159,20 +160,21 @@ class EverySuiteRunsWhereItIsMeantTo(unittest.TestCase):
             ("        run: |\n", "        if: github.actor == 'x'\n        run: |\n"),
             ("        run: |\n", "        continue-on-error: true\n        run: |\n")
         ):
-            job = self.jobs["sync-tool-viewer"]
+            job = self.jobs["sync-tool"]
             self.assertIn(before, job)
             with self.subTest(after=after), self.assertRaises(AssertionError):
-                ran_by({"sync-tool-viewer": job.replace(before, after)})
+                ran_by({"sync-tool": job.replace(before, after)})
 
     def test_a_viewer_suite_that_holds_the_page_to_a_time_runs_beside_nothing(self) -> None:
         timed = [path.name for path in sorted((ROOT / "viewer").glob("test_page_*.py"))
                  if re.search(r"within \d+ ms", path.read_text(encoding="utf-8"))]
         self.assertEqual(["test_page_long.py", "test_page_memory.py"], timed)
-        for job in ("sync-tool-viewer", "payload-viewer"):
+        for job in ("sync-tool", "payload-viewer"):
             for step in re.split(r"^(?=      - )", self.jobs[job] + "\n", flags=re.M)[1:]:
                 lines = (judge.value(step, "run") or "").split("\n")
                 read = [judge.discovered(line, ".", False) for line in lines]
-                if any(one and fnmatchcase(name, one[1]) for one in read for name in timed):
+                viewer = [one[1] for one in read if one and one[0].endswith("viewer")]
+                if any(fnmatchcase(name, pattern) for pattern in viewer for name in timed):
                     with self.subTest(job=job):
                         self.assertEqual(1, len(lines))
 
@@ -185,11 +187,10 @@ class EverySuiteRunsWhereItIsMeantTo(unittest.TestCase):
 
 
 class ALastJobPassesForItsParts(unittest.TestCase):
-    """The two required contexts no job that tests reports: the ruleset hears a part only through them."""
+    """The required context no job that tests reports: the ruleset hears a part only through it. `sync-tool` tests and
+    reports itself."""
 
-    PARTS = {
-        "sync-tool": ["sync-tool-suites", "sync-tool-viewer"],
-        "payload-ubuntu": ["payload-suites", "payload-viewer"]}
+    PARTS = {"payload-ubuntu": ["payload-suites", "payload-viewer"]}
 
     def setUp(self) -> None:
         self.jobs = _jobs()
@@ -201,11 +202,12 @@ class ALastJobPassesForItsParts(unittest.TestCase):
                 self.assertIn("    if: always()\n", self.jobs[name])
                 self.assertIn("NEEDS: ${{ toJSON(needs) }}\n", self.jobs[name])
         self.assertIn("    name: payload-suites (ubuntu-latest)\n", self.jobs["payload-ubuntu"])
-        self.assertNotIn("    name:", self.jobs["sync-tool"])
+        # Under its id, and never skipped, which passes a required check: it waits for no job and has no condition.
+        self.assertNotRegex(self.jobs["sync-tool"], r"(?m)^    (?:name|if|needs):")
 
     def test_every_job_that_runs_a_suite_is_a_part(self) -> None:
         testing = {re.split(r"[ ,]", job)[0] for jobs in ran_by(self.jobs).values() for job in jobs}
-        self.assertEqual(testing, {part for parts in self.PARTS.values() for part in parts})
+        self.assertEqual(testing, {"sync-tool", *(part for parts in self.PARTS.values() for part in parts)})
 
     def test_a_part_that_did_not_succeed_is_no_pass(self) -> None:
         for name, parts in self.PARTS.items():

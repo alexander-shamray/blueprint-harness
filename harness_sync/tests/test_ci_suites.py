@@ -1,4 +1,4 @@
-"""This repository's `sync-tool` parts run the suites a sync's local run is to skip once they passed.
+"""This repository's `sync-tool` runs the suites a sync's local run is to skip once they passed.
 
 The judge is the payload's own suite, `test_ci_suites.py`, which every target runs over its config."""
 
@@ -24,12 +24,12 @@ def loaded():
     return module
 
 
-class TheSyncToolParts(unittest.TestCase):
-    def test_each_runs_every_suite_the_config_names_it_for(self) -> None:
+class TheSyncToolJob(unittest.TestCase):
+    def test_it_runs_every_suite_the_config_names_it_for(self) -> None:
         judge = loaded()
         config = json.loads((ROOT / ".harness/config.json").read_text(encoding="utf-8"))
         self.assertEqual(judge.of_checkout(ROOT, config["local_suites"]["ci"]), [])
-        self.assertTrue(judge.of_checkout(ROOT, {"sync-tool-suites": [".claude/scripts/test_*.py"]}))
+        self.assertTrue(judge.of_checkout(ROOT, {"sync-tool": [".claude/scripts/test_*.py"]}))
 
 
 if __name__ == "__main__":

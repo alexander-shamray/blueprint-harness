@@ -68,13 +68,13 @@ with and why, each line with its owner.
 - `.harness/config.json` — this repository's own sync config.
 - `IMPORT.md` — the backend commit the payload was taken from, and which file
   went to the payload and which stayed in backend, with the reason for each.
-- `.github/workflows/ci.yml` — `sync-tool-suites`, this repository's own
-  suites and checks, and `sync-tool-viewer`, the
-  viewer's, those that hold the page to a time alone, over which
-  `sync-tool` reports; and `payload-suites`, which applies the payload to a
+- `.github/workflows/ci.yml` — `sync-tool`, this repository's own
+  suites and checks and the viewer's, those that hold the page to a time alone;
+  and `payload-suites`, which applies the payload to a
   worktree of the commit and runs the payload's suites there, with
   `payload-viewer`, which runs the viewer's in such a tree. What is required on
-  `main` is the last jobs that report over them (*Changes*). Every host
+  `main` is `sync-tool` and the last jobs that report over the others
+  (*Changes*). Every host
   runs the whole `.claude/scripts` suite, Ubuntu across two
   `--slice` legs, macOS across three and Windows across eight; the gates run on
   Linux, and Windows adds the comment gate's suite for its fixture. A pull
@@ -1377,7 +1377,7 @@ into a shape `board` refuses, under `dispatch_board.py`. It prints
 `FINDING:` wherever one is let through or refused for another reason, and
 for a guard the settings wire with no scenario; what it cannot cause offline
 it names, with the suite that holds it.
-`harness_sync/tests/test_game_day.py` runs it in the `sync-tool-suites` job.
+`harness_sync/tests/test_game_day.py` runs it in the `sync-tool` job.
 
 To run the drift gate against a target, from this repository:
 
@@ -1400,7 +1400,7 @@ py -3.14 payload/.github/list-shape-gate/list_shape_gate.py --base origin/main -
 ```
 
 `.github/list-shape-gate/config.json` says every file of this repository's own
-is clean, so both judge each one whole, and so does the `sync-tool-suites` job
+is clean, so both judge each one whole, and so does the `sync-tool` job
 with `--tree .`: a pull request that leaves one ragged list anywhere is red.
 
 The payload's suites run in a tree that starts with this repository's own
@@ -1449,7 +1449,7 @@ turns each of them red. Each leg uploads the times its run recorded as the
 (`docs/harness-boundaries.md`, *The suite's shard runner*).
 
 The `payload-viewer` job runs the viewer suite in such a tree too, as the line
-under *Tests* runs it here and the `sync-tool-viewer` job in CI: the viewer imports
+under *Tests* runs it here and the `sync-tool` job in CI: the viewer imports
 `dispatch_board` and `dispatch_run` from the root beside it, a sync behind the
 payload, so only the rendered tree shows a payload change that breaks it, and
 only this one what breaks the viewer the owner runs.
@@ -1776,7 +1776,7 @@ whether `tools/ci-runner/` runs one for it.
   switch, the ruleset commands and this checkout's issue helpers refuse to run
   without it; the viewer, the counter and the doctor go on with the public ones.
 - **`PRIVATE_TARGETS`, a secret of this repository**, is what Actions reads:
-  the sync, `rulesets.yml` and `sync-tool-suites`. It is the repository's,
+  the sync, `rulesets.yml` and `sync-tool`. It is the repository's,
   not an environment's, for the reason `RULESETS_READ_TOKEN` is (*Changes*): a
   branch that edits a workflow can read it, and it holds names, checks and
   configs, never a credential. It is one line: GitHub masks each line of a
@@ -1791,7 +1791,7 @@ jq -c . ../.private/harness-targets.json |
 ```
 
 A change to a target's own config needs no such edit: its sync leg judges the
-config the target has (*The sync workflow*). `sync-tool-suites` cannot, since a
+config the target has (*The sync workflow*). `sync-tool` cannot, since a
 branch's run gets no token that reads the target, so it judges the stored one. The
 `config` is written again only where that one, being behind, is what turns those
 suites red though the target's own passes them.
@@ -1819,9 +1819,9 @@ goes with the next sync.
 `main` takes changes only through pull requests: deletion, force pushes and
 direct pushes are refused, and nobody bypasses it. Eight checks must pass:
 `sync-tool` and `payload-suites` on its three hosts (`ubuntu-latest`,
-`windows-latest`, `macos-latest`) from `ci.yml`, each a last job that runs no
-suite and is green only where every job it needs passed: `sync-tool` over
-`sync-tool-suites` and `sync-tool-viewer`, `payload-ubuntu` over the
+`windows-latest`, `macos-latest`) from `ci.yml`, each of the three a last job
+that runs no suite and is green only where every job it needs passed:
+`payload-ubuntu` over the
 slices and `payload-viewer`, `payload-windows` and `payload-macos` over the slices; and
 `commit-gate`, `closure-gate` and `harness-drift` from the workflows the root
 renders, and `rulesets` from `rulesets.yml`.
