@@ -1,9 +1,9 @@
 // The journal of a task: which one is open, its entries, its filters and the place in it.
 import { $, el, sketch, bones, clock, lapse, plural } from "./words.js";
-import { mem, phone, inSight, rolls, listSpot } from "./record.js";
+import { mem, phone, phoneTurns, inSight, rolls, listSpot } from "./record.js";
 import { lexicon, findable, searchFor, searcher, REST } from "./search.js";
 import { traced, agesOf, waysOf, waitedWords, tasksOf } from "./tasks.js";
-import { save, place, screenNow, spotted, go, lose, ask, drawn, latest } from "./frame.js";
+import { save, place, screenNow, go, lose, ask, drawn, latest } from "./frame.js";
 
 // The journal on the right is the chosen one's, and with nothing chosen the one that is `standing` in: `standby` says which,
 // by the newest answer about the runs, once `drift` answers in a row have named another.
@@ -315,9 +315,14 @@ const GUEST = "Журнала этого агента больше нет, по�
 // How far each row is under the first line of its journal, which on a phone is under what stays over it. What is over the journal
 // may end between two pixels, and comes later than the rows, so the two are not rounded apart.
 const depths = box => { const from = phone.matches ? $("top").offsetHeight - scrollY : box.getBoundingClientRect().top - box.scrollTop; return row => Math.round(row.getBoundingClientRect().top - from); };
+// The entry last read, and the width the places were last settled for. Until a new width is told of, the box that scrolls is
+// another and at its top, where nobody has read.
+let spotted = null, fitted = phone.matches;
+const turning = () => phone.matches !== fitted, notePlace = () => spotted = readAt ?? spot();
 // The entry the reader has at the top, by its place in the file, since newer ones come in above it, and how far into it.
 function spot() {
   if ($("follow").checked) return null;
+  if (turning()) return spotted;
   const box = $("log"), top = depths(box), { scrollTop } = rolls(box);
   const row = [...box.querySelectorAll(".entry")].find(row => !row.hidden && top(row) + row.offsetHeight > scrollTop);
   return row ? { at: row.dataset.place, by: scrollTop - top(row) } : { at: "", by: 0 };
@@ -349,7 +354,7 @@ function bring(journal) {
 }
 function openAt(journal) { opened = journal; }
 // A window grown past a phone's width, or shrunk to it, scrolls by another box: the entry read is found again in it, and the list starts from its top.
-phone.onchange = () => { listAt = inSight($("list")) ? null : listAt ?? 0; if (!$("follow").checked) readAt ??= spotted; settleLog(); };
+phoneTurns.onchange = () => { fitted = phone.matches; listAt = inSight($("list")) ? null : listAt ?? 0; if (!$("follow").checked) readAt ??= spotted; settleLog(); };
 
 // The issue and the pull requests of the task whose journal is open.
 function showWays() {
@@ -459,8 +464,10 @@ $("agent").onchange = () => { readAt = null; restart(); };
 $("search").oninput = () => resift();
 $("kind").onchange = () => resift(0);
 // Scrolling down to read stops the jumps to the newest entry; coming back to the top starts them again. The margin is
-// less than an entry's height, so one that comes in above the reader does not start them.
-const followed = () => { if (inSight($("log"))) $("follow").checked = rolls($("log")).scrollTop < 10 && !ahead; reach(); };
+// less than an entry's height, so one that comes in above the reader does not start them. The place is noted once a scroll rests, since
+// finding it reads each row above it, and a scroll of a page without the focus saves nothing.
+let resting = 0;
+const followed = () => { if (turning()) return; if (inSight($("log"))) $("follow").checked = rolls($("log")).scrollTop < 10 && !ahead; clearTimeout(resting); resting = setTimeout(notePlace, 100); reach(); };
 $("log").onscroll = () => { if (!phone.matches) followed(); }; document.onscroll = () => { if (phone.matches) followed(); };
 $("follow").onchange = () => { if (!$("follow").checked) return; if (ahead) { readAt = null; begin(); } else rolls($("log")).scrollTop = 0; };
 
@@ -471,6 +478,6 @@ function widen(width) {
 }
 
 export {
-  standing, reading, chosen, session, opened, readAt, listAt, spot, settleLog, settleList, leavePlaces, listFree,
+  standing, reading, chosen, session, opened, listAt, notePlace, settleLog, settleList, leavePlaces, listFree,
   bring, openAt, showWays, leave, stand, choose, seek, bringOut, letGo, widen
 };

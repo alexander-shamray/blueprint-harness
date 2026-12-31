@@ -100,6 +100,13 @@ cases["a window that grows past a phone, and shrinks back, keeps the entry read"
   sized(900); await pause(200); const box = $("#log"), first = () => entries().find(e => e.getBoundingClientRect().bottom > box.getBoundingClientRect().top + 2).textContent; same([screen(), first()], [["list", "log"], text], "wide");
   sized(390); await pause(200); same([screen(), entryAt()[0]], [["log"], text], "and narrow");
 };
+// A poll's answer, a save or a scroll may come once the width is another and before the page is told so.
+for (const [what, comes] of [["a save", () => win.write()], ["a scroll", () => { for (const e of [doc, $("#log")]) e.dispatchEvent(new win.Event("scroll")); }]])
+  cases[`${what} between a new width and its word keeps the entry read`] = async () => {
+    sized(390); await open(); await opens("A5"); await pause(400); await goes(1500); await pause(120); const [text] = entryAt(), box = $("#log");
+    sized(900); comes(); await pause(200); same([entries().find(e => e.getBoundingClientRect().bottom > box.getBoundingClientRect().top + 2).textContent, $("#follow").checked], [text, false], "wide");
+    sized(390); comes(); await pause(200); same([entryAt()[0], $("#follow").checked], [text, false], "and narrow");
+  };
 cases["from 600 px on the list and the journal stand side by side, each with its own scroll"] = async () => {
   for (const width of [600, 1400]) { sized(width); await open(); await run("A9"); const has = id => shown($(id));
     same([screen(), ["#back", "#whose", "#sifts"].map(has), ["#agent", "#kind", "#search", "#follow", "#top h1"].map(has), $("#log").scrollHeight > $("#log").clientHeight, tall(), win.location.hash.startsWith("#log&")],
@@ -120,7 +127,7 @@ class ScreensPageTests(unittest.TestCase):
         for name, wrong in found.items():
             with self.subTest(name):
                 self.assertEqual("", wrong)
-        self.assertEqual(13, len(found))
+        self.assertEqual(15, len(found))
 
 
 if __name__ == "__main__":
