@@ -4598,8 +4598,9 @@ request waits for, and `shard-harness-suite.py` with no argument runs
 everything here.
 
 **The seconds are measured, in `suite-seconds.json` beside the runner**: what
-each class took on Windows, macOS and Linux in the last green push run to
-`blueprint-harness`'s `main` that timed the whole suite there. It is committed
+each class took on Windows, macOS and Linux, the median of the last five green
+push runs to `blueprint-harness`'s `main` that timed the whole suite there,
+since one hosted machine is slower than another. It is committed
 rather than fetched when a run starts, since every slice cuts the suite on its
 own and all must read the same numbers, and since a leg's proof, below, has to
 move with them. `py -3.14 -m harness_sync suite-seconds --write` there renews

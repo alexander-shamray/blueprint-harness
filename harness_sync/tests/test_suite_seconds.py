@@ -55,7 +55,8 @@ class WhichRunsItBelieves(unittest.TestCase):
                 self.assertIsNone(suite_seconds.whole(lines))
 
     def test_each_system_takes_its_own_last_run_that_timed_it(self) -> None:
-        # A leg `main` had proved ran nothing, so the newest run may time one system and not another.
+        # A leg `main` had proved ran nothing, so the newest run may time one system and not another. Its commit is the
+        # newest that timed it, and its seconds the median of both.
         kept = {
             3: [line({"m.A": 3.0}, system="linux")],
             2: [],
@@ -65,7 +66,19 @@ class WhichRunsItBelieves(unittest.TestCase):
         self.assertEqual(
             {"darwin": "1" * 40, "linux": "3" * 40, "win32": "1" * 40},
             {system: one.commit for system, one in timed.items()})
-        self.assertEqual({"m.A": 3.0}, timed["linux"].classes)
+        self.assertEqual({"m.A": 2.0}, timed["linux"].classes)
+
+    def test_a_class_is_the_median_of_the_last_runs_that_timed_it(self) -> None:
+        # The newest names the classes: one since dropped is no row, and one just added is what the newest took. The run
+        # past `SAMPLES` is not read.
+        seconds = [{"m.A": 9.0, "m.New": 4.0}] + [{"m.A": took, "m.Gone": 1.0} for took in (1.0, 2.0, 3.0, 5.0, 100.0)]
+        kept = {n: [line(classes, system=system) for system in suite_seconds.SYSTEMS]
+                for n, classes in enumerate(seconds)}
+        listed = json.dumps([{"databaseId": n, "headSha": str(n) * 40} for n in kept])
+        read = []
+        timed = suite_seconds.newest(lambda args: listed, lambda run, gh: read.append(run) or kept[run])
+        self.assertEqual(list(range(suite_seconds.SAMPLES)), read)
+        self.assertEqual(("0" * 40, {"m.A": 3.0, "m.New": 4.0}), (timed["win32"].commit, timed["win32"].classes))
 
     def test_a_system_no_run_timed_is_an_error_and_not_an_empty_column(self) -> None:
         with self.assertRaisesRegex(PinError, "darwin, win32"):
