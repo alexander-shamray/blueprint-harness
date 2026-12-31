@@ -13,6 +13,7 @@ import subprocess
 import tempfile
 import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from review_helpers import (
@@ -1545,18 +1546,26 @@ class AStalledGhReadEndsAtTheBound(GhShim, unittest.TestCase):
             set(helpers),
         )
         # Under GNU `timeout`, and under the watchdog a host without it runs, as macOS, which ships none.
-        for helper, program in itertools.product(helpers, (None, "no-such-timeout")):
-            # A helper that takes no argument refuses one before its first read, which would leave the bound unasked.
-            arg = {
-                "pr-for-branch.sh": "some-branch",
-                "pr-dependabot-list.sh": None,
-                "pr-main-checks.sh": None}.get(helper, "187")
+        runs = list(itertools.product(helpers, (None, "no-such-timeout")))
+        # A few at once, since each only waits for its bound, and every other worker stands while this class runs.
+        with ThreadPoolExecutor(4) as pool:
+            ended = list(pool.map(lambda run: self.stalled(*run), runs))
+        for (helper, program), (r, took) in zip(runs, ended, strict=True):
             with self.subTest(helper=helper, timeout=program or "timeout"):
-                start = time.monotonic()
-                r = self._run_helper_with_gh(helper, arg, "exec sleep 30\n", bound="1", timeout_program=program)
-                self.assertLess(time.monotonic() - start, 20, helper)
+                self.assertLess(took, 20, helper)
                 self.assertNotEqual(0, r.returncode, r.stderr)
                 self.assertIn("did not answer within 1 s", r.stderr)
+
+    def stalled(self, helper, program):
+        """One helper's end behind a `gh` that never answers, and the seconds it took."""
+        # A helper that takes no argument refuses one before its first read, which would leave the bound unasked.
+        arg = {
+            "pr-for-branch.sh": "some-branch",
+            "pr-dependabot-list.sh": None,
+            "pr-main-checks.sh": None}.get(helper, "187")
+        start = time.monotonic()
+        r = self._run_helper_with_gh(helper, arg, "exec sleep 30\n", bound="1", timeout_program=program)
+        return r, time.monotonic() - start
 
 
 class NoHelperNeedsBash4(unittest.TestCase):
