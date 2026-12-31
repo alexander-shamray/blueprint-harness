@@ -2589,7 +2589,8 @@ pull request's head, which reads its Actions jobs, commit statuses and other
 apps' check runs; it spells each itself, so no caller chooses a field, a
 repository or a method. A pull request's body is
 text anyone
-can post, so `list` reads only whether its last line is the sync footer and
+can post, so `list` reads only whether its last line is the sync footer, past
+one `## Owner decisions` section holding nothing but entries, and
 never passes the body on. `verify` is what a branch name is not: it fetches the
 listed head and fails closed on anything it could not read, a truncated tree, a
 `gh` failure or timeout, a manifest it cannot parse, or a head whose oid is not
