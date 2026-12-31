@@ -153,8 +153,9 @@ jobs:
 
   # The viewer imports `dispatch_board` and `dispatch_run` from beside it. Here that is the rendered root, which the
   # owner's viewer runs on; `payload-viewer` runs the same suites against the payload, which is ahead of the root until
-  # the next sync, so either can be red where the other is green. Each is two jobs by a suite name's last letter, `h`,
-  # `t` and `y` holding near half of the time, since one whole took 283 s and set the guard's length.
+  # the next sync, so either can be red where the other is green. Each runs its suites as two halves at once, by a suite
+  # name's last letter, `h`, `t` and `y` holding near half of the time: one after the other they took 283 s, and as two
+  # jobs they took two of the places GitHub gives an account's jobs, which the Windows slices use better.
   sync-tool-viewer:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -167,28 +168,17 @@ jobs:
         with:
           python-version: '3.14'
 
-      - run: python -m unittest discover -s viewer -t . -p 'test_*[hty].py'
-
-  # Every viewer suite `sync-tool-viewer` leaves out.
-  sync-tool-viewer-rest:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ inputs.ref }}
-
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.14'
-
-      - run: python -m unittest discover -s viewer -t . -p 'test_*[!hty].py'
+      - name: Test the viewer, both halves at once
+        shell: python harness_sync/side_by_side.py {0}
+        run: |
+          python -m unittest discover -s viewer -t . -p 'test_*[hty].py'
+          python -m unittest discover -s viewer -t . -p 'test_*[!hty].py'
 
   # The job id is the required-check context in the `main` ruleset; renaming it makes every pull request wait for a
   # check that never reports. Green only where every job it needs passed: one skipped or cancelled is no pass. It
   # runs on a cancelled run too, since a job its condition skips passes a required check.
   sync-tool:
-    needs: [sync-tool-suites, sync-tool-viewer, sync-tool-viewer-rest]
+    needs: [sync-tool-suites, sync-tool-viewer]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -239,22 +229,28 @@ jobs:
             slices: 3
           - os: windows-latest
             slice: 1
-            slices: 6
+            slices: 8
           - os: windows-latest
             slice: 2
-            slices: 6
+            slices: 8
           - os: windows-latest
             slice: 3
-            slices: 6
+            slices: 8
           - os: windows-latest
             slice: 4
-            slices: 6
+            slices: 8
           - os: windows-latest
             slice: 5
-            slices: 6
+            slices: 8
           - os: windows-latest
             slice: 6
-            slices: 6
+            slices: 8
+          - os: windows-latest
+            slice: 7
+            slices: 8
+          - os: windows-latest
+            slice: 8
+            slices: 8
     runs-on: ${{ matrix.os }}
     # Set when Windows ran the helpers suite serially, at 22.7 min p90. The shard runner's first run took Windows
     # under ten minutes whole; the bound stays until more sharded runs say how much of it is headroom.
@@ -456,40 +452,16 @@ jobs:
 
       - name: Test the viewer against the payload
         working-directory: ${{ runner.temp }}/rendered
-        run: python -m unittest discover -s viewer -t . -p 'test_*[hty].py'
-
-  # Every viewer suite `payload-viewer` leaves out.
-  payload-viewer-rest:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ inputs.ref }}
-
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.14'
-
-      - name: Apply the payload to a worktree of this commit
+        shell: python harness_sync/side_by_side.py {0}
         run: |
-          set -euo pipefail
-          rendered="$RUNNER_TEMP/rendered"
-          git worktree add --detach "$rendered" HEAD
-          mkdir -p "$rendered/.harness"
-          jq -s '.[0].local += [.[1].local[] | select(startswith(".claude/") or startswith("docs/commands/"))] | .[0]' \
-            targets/blueprint-backend.config.json .harness/config.json > "$rendered/.harness/config.json"
-          python -m harness_sync apply --payload payload --target "$rendered" --commit "$(git rev-parse HEAD)"
-
-      - name: Test the viewer against the payload
-        working-directory: ${{ runner.temp }}/rendered
-        run: python -m unittest discover -s viewer -t . -p 'test_*[!hty].py'
+          python -m unittest discover -s viewer -t . -p 'test_*[hty].py'
+          python -m unittest discover -s viewer -t . -p 'test_*[!hty].py'
 
   # As `sync-tool`, for the context `payload-suites (ubuntu-latest)`. `needs` reads the matrix as one result, as
   # `payload-windows` below does.
   payload-ubuntu:
     name: payload-suites (ubuntu-latest)
-    needs: [payload-suites, payload-viewer, payload-viewer-rest]
+    needs: [payload-suites, payload-viewer]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -543,11 +515,9 @@ jobs:
     needs:
       - sync-tool-suites
       - sync-tool-viewer
-      - sync-tool-viewer-rest
       - sync-tool
       - payload-suites
       - payload-viewer
-      - payload-viewer-rest
       - payload-ubuntu
       - payload-windows
       - payload-macos
@@ -637,7 +607,7 @@ jobs:
           EVENT: ${{ github.event_name }}
           ISSUE: ${{ steps.file.outputs.issue }}
           # This repository's own code: the suites of `sync-tool`'s parts, and the viewer's, which the
-          # `payload-viewer` jobs run too.
+          # `payload-viewer` job runs too.
           CODE_JOBS: sync-tool*
           CODE_TESTS: viewer.*
         run: bash payload/.github/main-red/record.sh "$ISSUE"

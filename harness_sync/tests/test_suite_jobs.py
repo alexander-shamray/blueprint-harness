@@ -34,8 +34,6 @@ MEANT = {
     "rendered/.github/comment-gate": [GATES, "payload-suites (windows-latest), slice 1"]}
 SHARDS = 'python .claude/scripts/shard-harness-suite.py --slice "$SLICE"'
 GATE_LOOP = '(cd "$dir" && python -m unittest) || failed=1'
-# The viewer's suites whose names end so run in the first of its two jobs in each tree, any other in the `-rest` one.
-VIEWER_FIRST = re.compile(r"[hty]\.py$")
 # A second run of some of `harness_sync/tests` in the job that runs them all.
 AGAIN = 'python -m unittest "${suites[@]}" > "$said" 2>&1 || status=$?'
 
@@ -99,8 +97,7 @@ def wanted(ran: dict[tuple[str, str], list[str]], path: str) -> tuple[list[str],
     jobs = [job for (where, pattern), names in ran.items() if where in at and fnmatchcase(file, pattern)
             for job in names]
     if directory == "viewer":
-        rest = "" if VIEWER_FIRST.search(file) else "-rest"
-        return sorted(jobs), [f"payload-viewer{rest}", f"sync-tool-viewer{rest}"]
+        return sorted(jobs), ["payload-viewer", "sync-tool-viewer"]
     return sorted(jobs), sorted(MEANT.get(directory, MEANT[every_gate] if every_gate in at else []))
 
 
@@ -138,7 +135,7 @@ class EverySuiteRunsWhereItIsMeantTo(unittest.TestCase):
             ("sync-tool-suites", line, "", "measure/test_x.py"),
             ("sync-tool-viewer", "discover -s viewer", "discover -s measure", "viewer/test_y.py"),
             ("sync-tool-viewer", "discover -s viewer", "discover -s measure", "measure/test_y.py"),
-            ("sync-tool-viewer-rest", "[!hty]", "[!ht]", "viewer/test_y.py"),
+            ("sync-tool-viewer", "[!hty]", "[!ht]", "viewer/test_y.py"),
             ("sync-tool-viewer", "[hty]", "[ht]", "viewer/test_y.py"),
             ("payload-suites", " && matrix.slice == 1\n", "\n", "payload/.github/commit-gate/test_x.py"),
             (
@@ -154,13 +151,11 @@ class EverySuiteRunsWhereItIsMeantTo(unittest.TestCase):
 
     def test_a_line_or_a_condition_it_cannot_read_or_a_forgiven_step_is_an_error(self) -> None:
         for before, after in (
-            ("run: python -m unittest discover -s viewer", "run: timeout 60 python -m unittest discover -s viewer"),
             (
-                "run: python -m unittest discover -s viewer",
-                "if: github.actor == 'x'\n        run: python -m unittest discover -s viewer"),
-            (
-                "run: python -m unittest discover -s viewer",
-                "continue-on-error: true\n        run: python -m unittest discover -s viewer")
+                "          python -m unittest discover -s viewer",
+                "          timeout 60 python -m unittest discover -s viewer"),
+            ("        run: |\n", "        if: github.actor == 'x'\n        run: |\n"),
+            ("        run: |\n", "        continue-on-error: true\n        run: |\n")
         ):
             job = self.jobs["sync-tool-viewer"]
             self.assertIn(before, job)
@@ -170,7 +165,7 @@ class EverySuiteRunsWhereItIsMeantTo(unittest.TestCase):
     def test_the_viewer_meets_the_payload_as_the_helpers_do(self) -> None:
         name = "      - name: Apply the payload to a worktree of this commit\n"
         applied = [self.jobs[job].split(name, 1)[1].split("      - ", 1)[0].strip()
-                   for job in ("payload-suites", "payload-viewer", "payload-viewer-rest")]
+                   for job in ("payload-suites", "payload-viewer")]
         self.assertIn("python -m harness_sync apply --payload payload", applied[0])
         self.assertEqual({applied[0]}, set(applied))
 
@@ -179,8 +174,8 @@ class ALastJobPassesForItsParts(unittest.TestCase):
     """The two required contexts no job that tests reports: the ruleset hears a part only through them."""
 
     PARTS = {
-        "sync-tool": ["sync-tool-suites", "sync-tool-viewer", "sync-tool-viewer-rest"],
-        "payload-ubuntu": ["payload-suites", "payload-viewer", "payload-viewer-rest"]}
+        "sync-tool": ["sync-tool-suites", "sync-tool-viewer"],
+        "payload-ubuntu": ["payload-suites", "payload-viewer"]}
 
     def setUp(self) -> None:
         self.jobs = _jobs()
