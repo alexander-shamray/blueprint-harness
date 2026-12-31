@@ -510,6 +510,20 @@ counts the ready groups that overlap neither a running group nor one another:
   sync's merge is verified, or where this checkout's `dispatch_run.py` is still
   a sync behind the tests. Until this rule no seat was given beside any sync, so
   the night had none to start a group in (#1745).
+- A harness sync open in the repository counts as one more while the night runs
+  something. It is no row, so a night with one long group and nothing ready kept
+  the number 1, and on 2026-12-31 the backend's sync waited three hours for a
+  seat beside free ones (#1867). Each pass of the listener reads the open sync
+  of each night at work, proves it once a head as the night would, and puts it
+  to the night's own launch rule as if a seat were free (`find_syncs`): one that
+  runs alone, shares a file with what runs, was handed back and waits, or was in
+  this run already does not count. Nor does one while the last survey shows a
+  red `main` there, or once the night has begun a group the listener has not
+  judged it against. The sync goes first, so a ready group that shares a file
+  with it is not counted beside it. `status` says `<step> <repo>'s open sync
+  #<n> waits for a seat`. The sync's own checks are not read, since the night
+  launches it without them. Nor is a group of the night's that waits only to
+  merge, which goes before the sync: the seat then stands for those minutes.
 
 A night therefore often holds exactly what it runs, and gets the rest back one
 pool move after a landing rather than keeping it through the hours before.
@@ -2084,6 +2098,7 @@ The session is disposable: all state is under `artifacts/conduct/<run>/`.
 | `slept.json` | Each sleep of the machine a process of the run found, from when to when (*Sleep*) |
 | `day.json` | The number of executors less heavy work's seats, those at work and why most of the idle ones are, over the last day, a record at each change and every ten minutes, for the run viewer's line on how long they stood idle |
 | `syncs.json`, `sync.json` | The syncs nights handed back to wait on a fix, and the last `sync.yml` dispatch: the commit, when and why, and the last run looked into for syncs it put off (*Waking*) |
+| `open_syncs.json` | The sync open where a night is at work: its head, what it changes, what it was judged beside and why it may not start there (*Budget*) |
 | `children.json` | For each step its process's pid and start time, share, and the child's `/dispatch` run where it resumed one |
 | `<step>.out`, `<step>.err`, `<step>.result.json` | What a night printed and returned |
 | `journal.md`, `report.md`, `stop` | One line per wake; the report; the owner's stop |
