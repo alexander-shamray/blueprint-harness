@@ -17,13 +17,13 @@ from pathlib import Path
 
 import dispatch_board
 import gh_limit
+import issue_decisions
 from dispatch_board import path_which, run_bounded
+from issue_decisions import FOOTER, FOOTER_LINE
 
-# harness_sync/pr.py writes these; harness_sync/tests/test_sync_pr_constants.py holds them equal.
+# harness_sync/pr.py writes these and the footer; harness_sync/tests/test_sync_pr_constants.py holds them equal.
 HARNESS_REPO = "alexander-shamray/blueprint-harness"
 SYNC_HEAD = re.compile(r"chore/harness-sync-[0-9a-f]{7}")
-FOOTER = "Opened by the blueprint-harness sync workflow"
-FOOTER_LINE = re.compile(re.escape(FOOTER) + r"(?:, in run https://\S+)?\.")
 
 # harness_sync/copies.py opens a pull request from this branch, in the one repository whose checkout holds this script
 # beside the others; no sync carries it.
@@ -159,9 +159,14 @@ def glob_match(glob, path):
 
 
 def is_sync_body(body):
-    """The body's last line is the footer pr_body writes, with or without a run link; a CRLF body counts."""
-    lines = body.replace("\r\n", "\n").rstrip().split("\n")
-    return FOOTER_LINE.fullmatch(lines[-1]) is not None
+    """The body's last line is the footer pr_body writes, with or without a run link; a CRLF body counts.
+
+    Below it `issue_decisions.py record` may have put one section, read past where it holds decision entries alone."""
+    text = body.replace("\r\n", "\n").rstrip()
+    above, heading, section = text.rpartition(f"\n{issue_decisions.HEADING}\n")
+    if heading and all(not line or issue_decisions.ENTRY_RE.fullmatch(line) for line in section.split("\n")):
+        text = above.rstrip()
+    return FOOTER_LINE.fullmatch(text.rpartition("\n")[2]) is not None
 
 
 def sync_rows():

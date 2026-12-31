@@ -19,6 +19,10 @@ import gh_limit
 ROOT = Path(__file__).resolve().parents[2]
 RUN_NAME = re.compile(r"\d{8}-\d{6}")
 HEADING = "## Owner decisions"
+# The last line harness_sync/pr.py writes in a sync pull request's body, which sync_pr.py knows one by;
+# harness_sync/tests/test_sync_pr_constants.py holds the two equal.
+FOOTER = "Opened by the blueprint-harness sync workflow"
+FOOTER_LINE = re.compile(re.escape(FOOTER) + r"(?:, in run https://\S+)?\.")
 PART_LIMIT = 500
 # A close comment says why no work is needed: a few answers' worth, never a pasted file.
 COMMENT_LIMIT = 4 * PART_LIMIT
@@ -129,7 +133,8 @@ def append_decision(body, line):
     end = next((i for i in range(start + 1, len(lines)) if i not in code and ANY_HEADING.match(lines[i])), len(lines))
     last = start
     for i in range(start + 1, end):
-        if lines[i].strip():
+        # A sync's footer below the section is not its text: an entry written after it would end the body instead.
+        if lines[i].strip() and not FOOTER_LINE.fullmatch(lines[i].strip()):
             last = i
     if unclosed is not None and last >= unclosed:
         raise inside
