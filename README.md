@@ -1146,7 +1146,7 @@ the ten after are the newest on 2026-12-31, by `--project
 | Suite runs a session, median and p90 | 14 and 19 | 4.5 and 8 |
 | Opening to merge, median and p90 | 20.5 and 65.0 min | 10.9 and 24.5 min |
 
-The ten after are small: three are syncs, which run no suite here, and the
+The ten after are small: three are syncs, whose suites are not counted, and the
 median pull request changed 70 lines against about 580. So every session that
 merged is set out by the lines its pull request changed, syncs left out: 131
 that started from 2026-12-25 until #1758 was measured, and 37 after its sync.
