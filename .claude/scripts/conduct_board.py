@@ -183,6 +183,7 @@ IDLE_KINDS = (
     "ceiling",
     "share",
     "raise",
+    "sync",
     "overlaps",
     "spent",
     "unplanned",
@@ -3315,10 +3316,12 @@ def candidates(directory, steps, entries, questions):
 @dataclass(frozen=True)
 class Starts:
     """What a night could start beside what it runs: how many executors that takes, and its issues; and whether it has
-    nothing left to do by itself, no group to start and no ready issue to place or merge to verify."""
+    nothing left to do by itself, no group to start and no ready issue to place or merge to verify. `sync` is the open
+    harness sync among what it could start, by its pull request's number."""
     count: int
     issues: frozenset
     done: bool = False
+    sync: int | None = None
 
 
 @contextlib.contextmanager
@@ -3425,12 +3428,26 @@ def _beside_red(directory, name, state):
     return held if over and isinstance(held, dict) else {}
 
 
+def waiting_sync(directory, night, entries, active):
+    """What the listener found of the open sync that waits for a seat beside what the night runs (`find_syncs`), or
+    None: one the night's own launch rule let start beside all it runs now, while no red `main` is open there."""
+    found = load(directory, "open_syncs.json").get(night.repo, {})
+    if not active or found.get("run") != night.path.name or found.get("why") or not active <= set(found["beside"]):
+        return None
+    # Launched since the listener looked.
+    entry = entries.get(f"sync-{found['number']}")
+    if entry is not None and entry.get("status") != "closed":
+        return None
+    issues = load(directory, "survey.json").get(night.repo, {}).get("issues", ())
+    return None if any(RED.fullmatch(issue["title"]) for issue in issues) else found
+
+
 def startable(directory, night):
     """The `Starts` of a running night: its ready groups that overlap neither a group it runs nor one another. What
     holds a group is what the night's last wake found, until the group that held it starts a later part, or ends and
     its row leaves In progress, or the red `main` that held it closes; a group that wake did not judge counts, since
-    the raise it brings is what has it judged. An issue in no group yet does not: the night places it before it can
-    start. Before the first board it is `unstarted`'s, and one that is ending starts nothing."""
+    the raise it brings is what has it judged. An issue in no group yet does not, and an open sync that waits for a seat
+    does. Before the first board it is `unstarted`'s, and one that is ending starts nothing."""
     if night.ending:
         return Starts(0, frozenset())
     ready = ready_now(directory, night.repo)
@@ -3464,16 +3481,20 @@ def startable(directory, night):
         why = str(judged.get(gid, NO_SLOT))
         named = why.removeprefix(OVERLAPS)
         return why != NO_SLOT if named == why else bool(holders & set(named.split(", ")))
+    free = [group for group in waiting if not held(group.id)]
+    beside = [(gid, entry["changes"]) for gid, entry in syncs.items()]
     # The texts the last wake read.
-    count, issues = apart(
-        directory,
-        repo,
-        [group for group in waiting if not held(group.id)],
-        night.path / "bodies",
-        [(gid, entry["changes"]) for gid, entry in syncs.items()])
+    count, issues = apart(directory, repo, free, night.path / "bodies", beside)
+    sync = waiting_sync(directory, night, entries, active)
+    if sync:
+        # It goes first, so a group that shares a file with it waits for it.
+        beside.append((f"sync-{sync['number']}", sync["paths"]))
+        fewer, others = apart(directory, repo, free, night.path / "bodies", beside)
+        # Where it holds back more than one, the groups' own count stands, and the sync has its seat among theirs.
+        count, issues, sync = (fewer + 1, others, sync) if fewer + 1 >= count else (count, issues, None)
     # A merge its dispatcher has still to verify, and a launch it makes again after a GitHub outage.
     owed = any(entry.get("status") in ("merged-claimed", "pending") for entry in entries.values())
-    return Starts(count, frozenset(issues), not (count or fresh or active or owed))
+    return Starts(count, frozenset(issues), not (count or fresh or active or owed), sync and sync["number"])
 
 
 def pool(directory, steps, entries, nights, over=None, taken=None, once=False):
@@ -3787,7 +3808,8 @@ def idle_counts(directory, held):
     starts = {night.sid: startable(directory, night) for night in held if night.path}
     ready = {name: found for name in scope(directory) if (found := ready_now(directory, name))}
     room = 0
-    for name, found in ready.items():
+    # A night with nothing ready may still have a sync to start.
+    for name in {**ready, **running}:
         night = running.get(name)
         room += (min(unstarted(directory, name).count, SHARE) if night is None
                  else min(starts[night.sid].count, max(0, SHARE - night.live)) if night.path else 0)
@@ -3842,9 +3864,12 @@ def idle_seats(directory, steps, entries, questions):
             kept -= spare
             part(spare, night, since[kept:], "path", "on the critical path, for the rows its merges free")
         if kept > 0:
+            sync = starts[night.sid].sync if night.path else None
+            ready_there = [f"{able - bool(sync)} ready there"] if able > bool(sync) else []
+            what = " and ".join([*([f"its open sync #{sync}"] if sync else []), *ready_there])
             why = ((
                 "wake",
-                f"for {able} ready there, launched at its next wake, an executor's exit or its watch's"
+                f"for {what}, launched at its next wake, an executor's exit or its watch's"
                 f"{_held_back(night)}") if able else
                    ("unboarded", "which has not reached its board and keeps what it was launched with")
                    if not night.boarded else
@@ -3935,13 +3960,16 @@ def _free_reasons(directory, steps, entries, questions, held, ready, starts, ove
     starting = [step["id"] for step in candidates(directory, steps, entries, questions)]
     if starting:
         return [_why("starting", f"{', '.join(starting)} may start at the next wake", names=starting)]
-    if not ready:
+    short = {night.repo for night in held if night.path and not night.ending
+             and night.held < min(SHARE, night.live + starts[night.sid].count)}
+    names = set(ready) | {night.repo for night in held if night.repo in short and starts[night.sid].sync}
+    if not names:
         return ([_why("owner", f"{key} ({count} waiting) is held on OWNER", names=[key], count=count)
                  for key, count in held_heaviest(directory)] or [_why("nothing", "nothing in scope is ready")])
     running, waiting, by_id, why = {night.repo: night for night in held}, set(_open(questions)), \
         {step["id"]: step for step in steps}, []
     spent = barren(directory, steps, entries, questions)
-    for name in sorted(ready, key=_rank):
+    for name in sorted(names, key=_rank):
         night = running.get(name)
         pending = [s for s in steps if (s["kind"], s["status"], s["repo"]) == ("run", "pending", name)]
         asked = _by_number(waiting & set(pending[0]["blocked_by"])) if pending else []
@@ -3954,7 +3982,14 @@ def _free_reasons(directory, steps, entries, questions, held, ready, starts, ove
             why.append(_why("ceiling", f"{night.sid} {name} holds {SHARE}, /dispatch's ceiling", name, count=SHARE))
         elif night and not night.path:
             why.append(_why("share", f"{night.sid} {name} is counted at the share it was launched with", name))
-        elif night and night.held < min(SHARE, night.live + starts[night.sid].count):
+        elif night and name in short and starts[night.sid].sync:
+            why.append(_why(
+                "sync",
+                f"{night.sid} {name}'s open sync #{starts[night.sid].sync} waits for a seat, given at the next pool "
+                "move",
+                name,
+                [f"#{starts[night.sid].sync}"]))
+        elif night and name in short:
             why.append(_why("raise", f"{night.sid} {name} is raised at the next pool move", name))
         elif night:
             stuck = len(ready[name] - starts[night.sid].issues)

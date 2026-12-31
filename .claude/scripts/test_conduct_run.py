@@ -42,6 +42,7 @@ CHILD = 70
 # The pull request that refreshes targets/, as `sync_pr.py list` prints it, and its reader, which the cases stand in for.
 COPIES = {"number": 80, "head": "chore/target-config-copies", "oid": "d" * 40}
 COPIES_OPEN, COPIES_OPENED = cr._copies_open, cr._copies_opened
+FIND_SYNCS = cr.find_syncs
 # The process table itself, which the cases below put a stand-in over.
 CREATED = conduct_watch.created
 RESET = "2099-01-01T05:00:00+00:00"
@@ -85,6 +86,7 @@ class Runs(Workspace):
             ("_sync_opened", lambda repo: self.opened.get(repo.name)),
             ("_copies_open", lambda repo: next(iter(self.copies), None)),
             ("_copies_opened", lambda repo: None),
+            ("find_syncs", lambda directory: None),
             ("foreign_state", lambda _path, slug, number: self.foreign(slug, number))
         ):
             patch = mock.patch.object(cr, name, value)
@@ -1442,6 +1444,104 @@ TIP, OLD = "a" * 40, "b" * 40
 
 def ago(hours):
     return (dr.now() - timedelta(hours=hours)).isoformat()
+
+
+class AnOpenSync(Runs):
+    """What the listener finds of a harness sync open where a night's one executor is at work."""
+
+    at_work, ceiling, texts, rows = (getattr(test_conduct_board.WhatANightCanStart, name)
+                                     for name in ("night", "ceiling", "texts", "rows"))
+    ROW = "| X1 | 1 | Fix it | `fix/it` | started |"
+
+    def setUp(self):
+        super().setUp()
+        self.start(4, "--repos", f"{BACKEND},{ADMIN}")
+        self.planned(step("s1"))
+        self.wake()
+        self.issue(BACKEND, 1)
+        self.tasks(BACKEND, in_progress=[self.ROW])
+        self.main("survey", "--run", self.run_name)
+        self.take = {"number": 9, "head": "chore/harness-sync-1234567", "oid": "a" * 40}
+        self.changes, self.proofs = (["docs/a.md"], None), []
+        for where, name, value in (
+            (cr, "_sync_take", lambda repo: self.take),
+            (cr, "_proved", lambda repo, take: self.proofs.append(take["oid"])),
+            (dr, "sync_changes", lambda root, oid: self.changes)
+        ):
+            self.enterContext(mock.patch.object(where, name, value))
+        self.working()
+
+    def working(self, text="Fix `src/a.py`", **groups):
+        entry = {"status": "running", "keys": ["#1"], "rows": [self.RECORD]}
+        self.path = self.at_work("s1", BACKEND, 1, groups={"X1": entry, **groups})
+        self.texts(self.path, i1=text)
+
+    RECORD = "| 1 | P1 | 1 | Fix it | bug, medium, code | none | Opus | none |"
+
+    def found(self):
+        FIND_SYNCS(self.run_dir)
+        return cb.load(self.run_dir, "open_syncs.json").get(BACKEND, {})
+
+    def test_a_night_with_one_live_group_and_no_ready_row_is_given_a_second_seat(self):
+        found = self.found()
+        read = tuple(found[key] for key in ("number", "beside", "paths", "why"))
+        self.assertEqual((9, ["X1"], ["docs/a.md"], None), read)
+        self.assertEqual([], cb.rebalance(self.run_dir))
+        self.assertEqual(2, self.ceiling(self.path))
+        # The proof is made once for a head, and again for the next.
+        self.found()
+        self.take = {**self.take, "oid": "b" * 40}
+        self.found()
+        self.assertEqual(["a" * 40, "b" * 40], self.proofs)
+        self.take = None
+        self.assertEqual({}, self.found())
+
+    def test_what_the_nights_own_launch_would_refuse_raises_nothing(self):
+        def held(why):
+            self.assertIn(why, self.found()["why"])
+            self.assertEqual([], cb.rebalance(self.run_dir))
+            self.assertEqual(1, self.ceiling(self.path))
+        self.changes = ["docs/a.md"], "it changes a guard"
+        held("it changes a guard")
+        self.changes = ["docs/a.md"], None
+        self.working("Fix `docs/a.md`")
+        held("their files overlap")
+        (self.path.parent / "bodies" / "1.txt").unlink()
+        held("the text of #1 is not in the night's run")
+        self.working(**{"sync-9": {"kind": "sync", "status": "done"}})
+        held("already in this run")
+        # One an earlier night handed back until a newer sync comes.
+        self.working()
+        earlier = self.path.parent.parent / "20261208-100000"
+        hold = {"until": "superseded", "issues": ["o/harness#5"], "at": cb.stamp()}
+        self.put(
+            earlier / "state.json",
+            json.dumps({"groups": {"sync-9": {"kind": "sync", "status": "handed-back", "held": hold}}}))
+        self.put(earlier / "sync-9.pid", "70")
+        self.put(earlier / "sync-9.session.json", "{}")
+        held("waits for a newer sync")
+
+    def test_a_sync_that_does_not_read_or_prove_counts_for_nothing_and_is_logged(self):
+        with mock.patch.object(cr, "_proved", side_effect=cr.Refusal("sync_pr.py verify 9 exited 1: moved")):
+            self.assertEqual({}, self.found())
+        self.assertIn("verify 9 exited 1: moved", (self.run_dir / "listener.log").read_text(encoding="utf-8"))
+        with mock.patch.object(cr, "_sync_take", side_effect=cr.Refusal("no network")):
+            self.assertEqual({}, self.found())
+
+    def test_only_a_night_that_could_hold_one_more_is_read(self):
+        with mock.patch.object(cr, "_sync_take", side_effect=AssertionError("read")):
+            self.path = self.at_work("s1", BACKEND, 1)
+            self.assertEqual({}, self.found())
+            self.at_work("s1", BACKEND, 4, running=("X1", "X2", "X3", "X4"))
+            self.assertEqual({}, self.found())
+
+    def test_each_pass_of_the_listener_looks_and_gives_the_seat(self):
+        self.meanwhile = lambda: self.main("stop", "--run", self.run_name)
+        with mock.patch.object(cr, "_probe", lambda repo: {}), \
+                mock.patch.object(cr, "sync_due", lambda directory: None), \
+                mock.patch.object(cr, "find_syncs", FIND_SYNCS):
+            self.helper("listen")
+        self.assertEqual(2, self.ceiling(self.path))
 
 
 class TheMachineIsKeptAwake(Runs):

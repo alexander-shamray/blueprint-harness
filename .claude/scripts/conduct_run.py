@@ -19,11 +19,14 @@ import conduct_board
 # After conduct_board, which puts the payload's scripts on the path: one of theirs may be here only once a sync renders it.
 import awake
 import conduct_watch
+import dispatch_board
+import dispatch_run
 import gh_limit
 from conduct_board import (
     CONDITIONS,
     ISSUE,
     RED,
+    SHARE,
     add_question,
     additions,
     due_again,
@@ -31,6 +34,7 @@ from conduct_board import (
     green_since,
     hang_lines,
     held_here,
+    holding,
     later,
     left_ready_line,
     limit_due,
@@ -43,6 +47,7 @@ from conduct_board import (
     open_night,
     opened,
     owe,
+    paths_of,
     paused,
     place_new,
     plan,
@@ -717,6 +722,86 @@ def _cut_due(directory, harness):
     return f"sync: dispatched {SYNC_WORKFLOW} on main {tip[:7]}: {why}"
 
 
+def _sync_held(repo, night, take, state):
+    """(the active groups the sync would start beside, the paths it changes, why the night's own launch rule would not
+    start it beside them or None), as if a seat were free: every other test of `sync-launch` but a red `main`, which
+    `waiting_sync` reads later, and a group ready to merge, which is over in minutes."""
+    active = [gid for gid, entry in state["groups"].items() if dispatch_run._is_active(entry)]
+    changes = dispatch_run.sync_changes(repo.path, take["oid"])
+
+    def unread(number):
+        raise Refusal(f"the text of #{number} is not in the night's run")
+
+    def beside():
+        # The night keeps each text it launched on, and nothing here writes in its run.
+        return dispatch_run.beside_running(
+            repo.path,
+            night.path.name,
+            lambda: repo.tasks,
+            unread,
+            lambda: dispatch_board.OpenIssues(()),
+            lambda branch: dispatch_board.branch_paths(repo.path, branch))
+    seated = {**{key: value for key, value in state.items() if key != "lent"}, "pairs": len(active) + 1}
+    try:
+        with paths_of(repo.path):
+            dispatch_run._sync_may_launch(
+                repo.path,
+                night.path,
+                seated,
+                f"sync-{take['number']}",
+                lambda: [],
+                lambda: None,
+                changes,
+                beside)
+    except Refusal as refused:
+        return active, changes[0], one_line(refused, 200)
+    return active, changes[0], None
+
+
+def _proved(repo, take):
+    """Refuse a sync the night's own proof would. It fetches the head too, which `sync_changes` reads."""
+    code, out, err = _child(
+        [sys.executable, ".claude/scripts/sync_pr.py", "verify", str(take["number"]), "--head", take["oid"]],
+        repo.path)
+    if code:
+        raise Refusal(f"sync_pr.py verify {take['number']} exited {code}: {one_line(out or err, 200)}")
+
+
+def find_syncs(directory):
+    """Keep in open_syncs.json, for each night at work that could hold one more executor, the harness sync open there
+    and whether only a seat holds it back: no row tells the pool of it. A repository that fails is logged, and its sync
+    counts for nothing until a pass has read it."""
+    steps, entries = plan(directory), load(directory, "children.json")
+    repos, before, found = scope(directory), load(directory, "open_syncs.json"), {}
+    for night in holding(directory, steps, entries):
+        repo = repos.get(night.repo)
+        if not (repo and night.path and 0 < night.live < SHARE) or night.ending:
+            continue
+        was = before.get(night.repo, {})
+        try:
+            take = _sync_take(repo)
+            if take is None:
+                continue
+            if was.get("oid") != take["oid"]:
+                _proved(repo, take)
+            beside, paths, why = _sync_held(repo, night, take, load_state(night.path))
+        except (Refusal, OSError, LookupError, TypeError, ValueError) as error:
+            _log(directory, f"open sync {night.repo}: {one_line(error, 200)}")
+            continue
+        found[night.repo] = {
+            "run": night.path.name,
+            "number": take["number"],
+            "oid": take["oid"],
+            "beside": beside,
+            "paths": paths,
+            "why": why}
+        if why and why != was.get("why"):
+            _log(directory, f"open sync {night.repo}#{take['number']}: {why}")
+    if found != before:
+        with state_lock(directory):
+            save(directory, "open_syncs.json", found)
+
+
 # A red main's next try
 
 def _tries_due(repo):
@@ -976,6 +1061,8 @@ def _listen(directory, held):
             # Before the sync, whose dispatch ends this pass. It wakes nobody: a try asks nothing of the session.
             with contextlib.suppress(Refusal, OSError):
                 retry_reds(directory)
+            with contextlib.suppress(Refusal, OSError):
+                find_syncs(directory)
         # A sync dispatched wakes the session at once, to plan the targets' waits for it; a night that could start
         # meanwhile is the next `wake`'s, which the session runs then.
         try:

@@ -2026,6 +2026,66 @@ class WhatANightCanStart(Workspace):
         with mock.patch.object(cb, "speeds", lambda directory, repo: True):
             self.assertEqual((1, {1}), beside(woke_mode="speed"))
 
+    def test_a_night_is_given_a_seat_for_its_open_sync_that_waits_for_one(self):
+        self.start(pairs=4)
+        self.planned(step("s1"))
+        self.wake()
+        self.rows(BACKEND, {})
+        found = {"run": "20261209-100000", "number": 9, "beside": ["X1"], "paths": ["docs/a.md"], "why": None}
+
+        def starts(running=("X1",), pairs=1, **fields):
+            night = self.night("s1", BACKEND, pairs, running=running)
+            self.texts(night, i1="Fix `docs/a.md`", i2="Fix `src/b.py`")
+            cb.save(self.run_dir, "open_syncs.json", {BACKEND: {**found, **fields}})
+            return self.starts()
+        self.assertEqual((1, set()), starts())
+        self.assertEqual(
+            f"idle 3: 3 free: s1 {BACKEND}'s open sync #9 waits for a seat, given at the next pool move",
+            self.idle_line())
+        self.assertEqual([f"pool s1 {BACKEND}: 1 to 2", "none: s1 running"], self.wake())
+        self.assertIn(f"1 held by s1 {BACKEND} for its open sync #9, launched at its next wake", self.idle_line())
+        self.assertIn("2 free: nothing in scope is ready", self.idle_line())
+        self.assertEqual((3, 1), cb.idle_counts(self.run_dir, self.holding())[:2])
+        for case, fields in {
+            "its launch rule holds it": {"why": "sync-9 waits for a newer sync"},
+            "read of another night": {"run": "20261208-100000"},
+            "a group began since the listener looked": {"running": ("X1", "Y1")},
+            "nothing runs, so the night launches it itself": {"running": ()}
+        }.items():
+            with self.subTest(case):
+                self.assertEqual((0, set()), starts(**fields))
+        # Launched since, it is one of what the night runs.
+        self.night("s1", BACKEND, 1, groups={"X1": {"status": "running"}, "sync-9": {"kind": "sync", "status": "done"}})
+        self.assertEqual((0, set()), self.starts())
+        # It goes first, so what shares a file with it waits, and what does not starts beside it.
+        self.rows(BACKEND, {"A1": 1, "B1": 2})
+        self.assertEqual((2, {2}), starts())
+        self.assertIn("open sync #9 waits for a seat", self.idle_line())
+        self.assertEqual((2, {1, 2}), starts(paths=["docs/a.md", "src/b.py"]), "never fewer than its groups alone")
+        starts(pairs=3)
+        self.assertIn(f"2 held by s1 {BACKEND} for its open sync #9 and 1 ready there", self.idle_line())
+
+    def test_no_seat_is_given_for_an_open_sync_while_main_is_red(self):
+        self.start(pairs=4)
+        self.planned(step("s1"))
+        self.wake()
+        self.issue(BACKEND, 70, title="main is red")
+        self.tasks(BACKEND, in_progress=["| X1 | 70 | Mend it | `fix/red` | started |"])
+        self.main("survey", "--run", self.run_name)
+        self.night("s1", BACKEND, 1, running=("X1",))
+        found = {"run": "20261209-100000", "number": 9, "beside": ["X1"], "paths": ["docs/a.md"], "why": None}
+        cb.save(self.run_dir, "open_syncs.json", {BACKEND: found})
+        self.assertEqual((0, set()), self.starts())
+        self.assertEqual("none: s1 running", self.wake()[-1])
+        self.assertEqual(1, self.holding()[0].ceiling)
+        self.assertNotIn("sync #9", self.idle_line())
+        self.issue(BACKEND, 70, title="main is red", is_open=False)
+        self.main("survey", "--run", self.run_name)
+        self.assertEqual([f"pool s1 {BACKEND}: 1 to 2", "none: s1 running"], self.wake())
+
+    def holding(self):
+        return cb.holding(self.run_dir, cb.plan(self.run_dir), cb.load(self.run_dir, "children.json"))
+
     def test_no_seat_is_given_beside_a_sync_where_this_checkout_cannot_judge_it(self):
         entry = {"kind": "sync", "status": "running", "changes": ["docs/a.md"], "alone": None}
         with mock.patch.object(dr, "_runs_alone", None, create=True):

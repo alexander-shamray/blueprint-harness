@@ -65,6 +65,7 @@ const SEATS = { path: w => `держит ночь ${w.repo} на критиче�
   ceiling: w => `у ночи ${w.repo} уже ${w.count} агента, больше одной ночи не дают`,
   share: w => `ночь ${w.repo} ещё не открылась и считается по выданному ей`,
   raise: w => `достанется ночи ${w.repo} при следующем перераспределении`,
+  sync: w => `синхронизация ${w.names.join(", ")} в ${w.repo} ждёт места до следующего перераспределения`,
   overlaps: w => `в ${w.repo} готовое (${w.count}) пересекается с тем, что идёт, или ещё не разобрано`,
   spent: w => `последние ночи ${w.repo} ничего не слили, готово там ${w.count}`,
   unplanned: w => `в ${w.repo} готово ${w.count}, но ночь не запланирована`,
@@ -81,7 +82,7 @@ function idleLine({ seats, stood, why }) {
 // What an executor waited for the longest over the last day, by the same kinds, whichever night it was.
 const IDLED = { path: "слияний на критическом пути", wake: "следующего пробуждения ночи", unboarded: "начала ночи", empty: "конца ночи", unused: "перераспределения",
   stopped: "запуск остановлен", overload: "ноутбук перегружен", starting: "начала ночи", owner: "вашего решения", nothing: "готовых задач нет", ending: "конца ночи",
-  ceiling: "готовое было там, где больше агентов не дают", share: "начала ночи", raise: "перераспределения", overlaps: "готовое пересекалось с тем, что шло",
+  ceiling: "готовое было там, где больше агентов не дают", share: "начала ночи", raise: "перераспределения", sync: "места для синхронизации", overlaps: "готовое пересекалось с тем, что шло",
   spent: "последние ночи ничего не слили", unplanned: "ночь не запланирована", asked: "вашего ответа", economy: "экономный режим", after: "другого шага запуска",
   held: "всё готовое держали идущие ночи" };
 const idledLine = day => day?.minutes > 0 && comma(`за сутки простаивали ${lasting(day.minutes)}`, IDLED[day.why] && `дольше всего ждали: ${IDLED[day.why]}`);
