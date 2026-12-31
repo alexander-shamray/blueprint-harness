@@ -158,9 +158,8 @@ jobs:
 
   # The viewer imports `dispatch_board` and `dispatch_run` from beside it. Here that is the rendered root, which the
   # owner's viewer runs on; `payload-viewer` runs the same suites against the payload, which is ahead of the root until
-  # the next sync, so either can be red where the other is green. Each runs its suites as two halves at once, by a suite
-  # name's last letter, `h`, `t` and `y` holding near half of the time: one after the other they took 283 s, and as two
-  # jobs they took two of the places GitHub gives an account's jobs, which the Windows slices use better.
+  # the next sync, so either can be red where the other is green. The two suites that hold the page to a time run alone,
+  # and the page's others one after another beside those that open none, since two browsers at once slow each other.
   sync-tool-viewer:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -173,11 +172,16 @@ jobs:
         with:
           python-version: '3.14'
 
-      - name: Test the viewer, both halves at once
+      - name: Test what the viewer's page does in time, alone
+        run: python -m unittest discover -s viewer -t . -p 'test_page_*[gy].py'
+
+      - name: Test the rest of the viewer
         shell: python harness_sync/side_by_side.py {0}
         run: |
-          python -m unittest discover -s viewer -t . -p 'test_*[hty].py'
-          python -m unittest discover -s viewer -t . -p 'test_*[!hty].py'
+          python -m unittest discover -s viewer -t . -p 'test_page_*[!gy].py'
+          python -m unittest discover -s viewer -t . -p 'test_[!p]*.py'
+          python -m unittest discover -s viewer -t . -p 'test_p[!a]*.py'
+          python -m unittest discover -s viewer -t . -p 'test_par*.py'
 
   # The job id is the required-check context in the `main` ruleset; renaming it makes every pull request wait for a
   # check that never reports. Green only where every job it needs passed: one skipped or cancelled is no pass. It
@@ -208,8 +212,8 @@ jobs:
   # switch and the move of TEMP, which only Windows has, run in PowerShell.
 
   # Each host runs the suite as `slices` legs of `--slice <slice>/<slices>`, as many as keep one at about four minutes
-  # with its set-up, though one hosted Windows machine takes up to 1.7 times another's time. A run fills the 20 jobs
-  # GitHub runs at once for an account, so a slice more needs a job less. A system's entries name one count and the
+  # with its set-up, though one hosted Windows machine takes up to 1.7 times another's time. An account runs
+  # only so many jobs at once, five of them on macOS, so a slice more needs a job less. A system's entries name one count and the
   # slices 1 to it, which `harness_sync/tests/test_legs.py` holds, and the runner refuses a slice set that drops or
   # doubles a test. `payload-ubuntu`, `payload-windows` and `payload-macos` report the required contexts.
   payload-suites:
@@ -456,12 +460,18 @@ jobs:
             targets/blueprint-backend.config.json .harness/config.json > "$rendered/.harness/config.json"
           python -m harness_sync apply --payload payload --target "$rendered" --commit "$(git rev-parse HEAD)"
 
-      - name: Test the viewer against the payload
+      - name: Test what the viewer's page does in time against the payload, alone
+        working-directory: ${{ runner.temp }}/rendered
+        run: python -m unittest discover -s viewer -t . -p 'test_page_*[gy].py'
+
+      - name: Test the rest of the viewer against the payload
         working-directory: ${{ runner.temp }}/rendered
         shell: python harness_sync/side_by_side.py {0}
         run: |
-          python -m unittest discover -s viewer -t . -p 'test_*[hty].py'
-          python -m unittest discover -s viewer -t . -p 'test_*[!hty].py'
+          python -m unittest discover -s viewer -t . -p 'test_page_*[!gy].py'
+          python -m unittest discover -s viewer -t . -p 'test_[!p]*.py'
+          python -m unittest discover -s viewer -t . -p 'test_p[!a]*.py'
+          python -m unittest discover -s viewer -t . -p 'test_par*.py'
 
   # As `sync-tool`, for the context `payload-suites (ubuntu-latest)`. `needs` reads the matrix as one result, as
   # `payload-windows` below does.

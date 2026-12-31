@@ -135,8 +135,10 @@ class EverySuiteRunsWhereItIsMeantTo(unittest.TestCase):
             ("sync-tool-suites", line, "", "measure/test_x.py"),
             ("sync-tool-viewer", "discover -s viewer", "discover -s measure", "viewer/test_y.py"),
             ("sync-tool-viewer", "discover -s viewer", "discover -s measure", "measure/test_y.py"),
-            ("sync-tool-viewer", "[!hty]", "[!ht]", "viewer/test_y.py"),
-            ("sync-tool-viewer", "[hty]", "[ht]", "viewer/test_y.py"),
+            ("sync-tool-viewer", "[!gy]", "[!y]", "viewer/test_page_g.py"),
+            ("sync-tool-viewer", "[gy]", "[y]", "viewer/test_page_g.py"),
+            ("sync-tool-suites", "[!hty]", "[!ht]", "harness_sync/tests/test_y.py"),
+            ("sync-tool-suites", "[hty]", "[ht]", "harness_sync/tests/test_y.py"),
             ("payload-suites", " && matrix.slice == 1\n", "\n", "payload/.github/commit-gate/test_x.py"),
             (
                 "payload-suites",
@@ -161,6 +163,18 @@ class EverySuiteRunsWhereItIsMeantTo(unittest.TestCase):
             self.assertIn(before, job)
             with self.subTest(after=after), self.assertRaises(AssertionError):
                 ran_by({"sync-tool-viewer": job.replace(before, after)})
+
+    def test_a_viewer_suite_that_holds_the_page_to_a_time_runs_beside_nothing(self) -> None:
+        timed = [path.name for path in sorted((ROOT / "viewer").glob("test_page_*.py"))
+                 if re.search(r"within \d+ ms", path.read_text(encoding="utf-8"))]
+        self.assertEqual(["test_page_long.py", "test_page_memory.py"], timed)
+        for job in ("sync-tool-viewer", "payload-viewer"):
+            for step in re.split(r"^(?=      - )", self.jobs[job] + "\n", flags=re.M)[1:]:
+                lines = (judge.value(step, "run") or "").split("\n")
+                read = [judge.discovered(line, ".", False) for line in lines]
+                if any(one and fnmatchcase(name, one[1]) for one in read for name in timed):
+                    with self.subTest(job=job):
+                        self.assertEqual(1, len(lines))
 
     def test_the_viewer_meets_the_payload_as_the_helpers_do(self) -> None:
         name = "      - name: Apply the payload to a worktree of this commit\n"
