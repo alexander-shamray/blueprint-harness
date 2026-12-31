@@ -1125,8 +1125,10 @@ and how many of those were on a head replaced later, and the time from the pull
 request's opening to its merge. A run ended with its session has no time and is
 counted without one.
 
-The shard runner's whole runs are an upper bound: any command that names the
-runner without `--selective`, its `--help` included, counts as one.
+The shard runner's whole runs are an upper bound: any command that holds a
+Python call of the runner and no `--selective`, its `--help` included, counts
+as one. The suites a sync runs inside `sync_pr.py run-local-suites` are not
+counted.
 
 ### Before and after the fewer waits and runs
 
