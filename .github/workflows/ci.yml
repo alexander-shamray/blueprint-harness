@@ -159,7 +159,8 @@ jobs:
   # The viewer imports `dispatch_board` and `dispatch_run` from beside it. Here that is the rendered root, which the
   # owner's viewer runs on; `payload-viewer` runs the same suites against the payload, which is ahead of the root until
   # the next sync, so either can be red where the other is green. The two suites that hold the page to a time run alone,
-  # and the page's others one after another beside those that open none, since two browsers at once slow each other.
+  # since a browser beside them slows the page, and the page's others run one after another beside the rest, three of
+  # which open a browser too.
   sync-tool-viewer:
     runs-on: ubuntu-latest
     timeout-minutes: 10
