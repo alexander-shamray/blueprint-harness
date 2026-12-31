@@ -168,12 +168,12 @@ class WhenItAsksForANewCut(unittest.TestCase):
     def test_an_even_cut_over_the_bound_asks_for_another_slice(self) -> None:
         found = self.asks({"m.A": 10.0}, {"m.B": 10.0}, wall=suite_seconds.WALL + 60)
         self.assertEqual(1, len(found), found)
-        self.assertIn("needs another slice", found[0])
+        self.assertIn("needs another leg", found[0])
 
     def test_a_lopsided_cut_a_renewal_brings_inside_the_bound_asks_for_no_slice(self) -> None:
         found = self.asks({"m.A": 10.0, "m.B": 6.0}, {"m.C": 4.0}, wall=suite_seconds.WALL + 60)
         self.assertEqual(1, len(found), found)
-        self.assertNotIn("needs another slice", found[0])
+        self.assertNotIn("needs another leg", found[0])
 
     def test_a_system_run_whole_has_no_cut_to_judge(self) -> None:
         self.assertEqual(

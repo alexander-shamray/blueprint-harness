@@ -153,13 +153,13 @@ def lopsided(root: Path, timed: dict[str, Timed]) -> list[str]:
              for line in one.lines],
             [span(line) for line in one.lines])
         gain, wall = max(ran) / max(recut), max(line["wall"] for line in one.lines)
-        at = f"`{system}`, {count} slices at `{one.commit}`"
+        at = f"`{system}`, {count} legs at `{one.commit}`"
         if gain >= GAIN:
             found.append(f"{at}: the longest took {wall:.0f} s, and its classes cost {gain:.2f} times what an even "
                          f"cut's longest would")
         if wall / gain > WALL:
             found.append(f"{at}: the longest would take {wall / gain:.0f} s evenly cut, over {WALL}, so "
-                         f"`.github/workflows/ci.yml` needs another slice")
+                         f"`.github/workflows/ci.yml` needs another leg")
     return found
 
 
@@ -172,8 +172,8 @@ def body(lines: list[str], run_url: str) -> str:
 Severity: medium.
 
 Run `py -3.14 -m harness_sync suite-seconds --write` and commit `{SECONDS}` as it writes it. For a line that asks for \
-another slice, add it to the matrix in `.github/workflows/ci.yml` too (docs/harness-boundaries.md, *The suite's shard \
-runner*).
+another leg, cut the system's slices anew in the matrix of `.github/workflows/ci.yml` too, one slice more, or other \
+spans where its legs run spans (docs/harness-boundaries.md, *The suite's shard runner*).
 
 Filed by `.github/workflows/suite-seconds.yml`, which rewrites this list each week while the issue is open: {run_url}
 """
