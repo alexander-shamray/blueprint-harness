@@ -24,7 +24,7 @@ RUNS = 40
 # classes where another took 1235, so the seconds of one run cut the suite by which machine each class happened to meet.
 SAMPLES = 5
 # How many times an even cut's longest slice the longest has to cost before a renewal is worth a pull request and a sync
-# to every target. Slices cut even came back 1.2 times apart from that, since one hosted machine is slower than another.
+# to every target. Both costs are of the medians, so one slow hosted machine does not reach it.
 GAIN = 1.3
 # The wall a slice's suite stays under, so its job, with the setup around it, leaves the guard inside six minutes.
 WALL = 240
