@@ -324,15 +324,16 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
    its line by *Resume*.
 
    **A watch's exit**: `to place: #<n> …`, the placement below; `ended
-   unseen: <g>, …`, `resume` each, then the loop; `watched <s> s: …`,
-   `pairs: <k> to <m>`, `mode: economy to speed`, `ready: #<n> …`,
-   `main is green: <g> …` or `narrowed: <g>`, the loop; `running: none` or `stop file: yes`, nothing.
+   unseen: <g>, …`, `resume` each, then the loop; `pairs: <k> to <m>`,
+   `sync_pr.py` as on an executor's exit, the loop; `watched <s> s: …`,
+   `mode: economy to speed`, `ready: #<n> …`, `main is green: <g> …` or
+   `narrowed: <g>`, the loop; `running: none` or `stop file: yes`, nothing.
 
    **On an executor's exit**, `run`'s exit 2 included, run
    `py -3.14 .claude/scripts/dispatch_board.py result <run> <g>`, which
    prints `<g>: <decision>` with its PR and reason, and its `transcript`.
    After an exit 2 add `--refused '<the refused: line run printed>'`, each
-   single quote in it written `'\''`: with no marker written, it is the only
+   single quote written `'\''`: with no marker written, it is the only
    record.
    (why: docs/commands/dispatch.md, *What an executor returns*) Then by the
    decision, where a sync group runs neither `tasks done` nor `tasks back`
@@ -371,7 +372,7 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
    Then run `sync_pr.py list` and `verify` on its `take`, as step 0.3 does,
    and place each issue `py -3.14 .claude/scripts/dispatch_board.py to-place
    --tasks <list> --run <run>` prints, the result's `filed` among them, but a
-   `held` one, which a later exit places, by `docs/harness/task-list.md`'s
+   `held` one, a later exit's, by `docs/harness/task-list.md`'s
    rules, each but the result's `filed` in a group of its own: write its
    `task`, `labels`, `depends`, `model` and `conflicts` cells as JSON to
    `<dir>/place-<n>.json`, then `tasks place --tasks <list> --run <run>
@@ -385,9 +386,9 @@ that names none after ten minutes. (why: docs/commands/dispatch.md, *Waking*)
    own, or `none`, and `task` names what is left, but no file of a findings
    batch: write it to `<dir>/interview/<g>-<n>-left.txt` and `comment` as
    step 3 does.
-   A `place` refused for a row already there: leave it. (why:
+   Leave a `place` refused for a row already there. (why:
    docs/commands/dispatch.md, *An issue landed in parts*)
-   Then the loop again, the sync before `wake`. (why:
+   Then the loop, the sync before `wake`. (why:
    docs/commands/dispatch.md, *Waking*)
 
    **Token Weather's pause notice** is the weekly limit: it ends the night

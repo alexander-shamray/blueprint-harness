@@ -2494,7 +2494,10 @@ reviewer runs on its own profile's model (`docs/harness/token-rules.md`,
 *Which model a subagent runs on*).
 
 **Each exit lists again.** A sync's outcome can change what is open, so the
-reads after an exit are `list` and `verify` as well as the issues.
+reads after an exit are `list` and `verify` as well as the issues. So are those
+after a watch's `pairs:` exit: a conductor raises a night's number for a sync
+opened while its one long group ran, which no read of the night's own has shown
+it (blueprint-harness#1867), and the seat would stand idle until that group ends.
 `sync-launch` refuses a group this run holds, so a sync that stopped on a closed
 pull request, or was handed back for a reason only a human can settle, cannot
 loop; a new `take` is a new group. A re-take finds the worktree and branch the

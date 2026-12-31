@@ -1637,6 +1637,11 @@ class Runbook(unittest.TestCase):
         reads = text[text.index("Then run sync_pr.py list and verify on its take"):]
         self.assertIn("verify on its take", reads[:200])
 
+    def test_a_raised_number_looks_for_the_sync_it_may_have_been_raised_for(self):
+        text = self.text()
+        exits = text[text.index("**A watch's exit**"):text.index("**On an executor's exit**")]
+        self.assertIn("pairs: <k> to <m>, sync_pr.py as on an executor's exit, the loop", exits)
+
     def test_the_board_names_the_sync_and_the_interview_does_not_ask(self):
         text = self.text()
         self.assertIn("name sync-<n> beside its lines", text)
