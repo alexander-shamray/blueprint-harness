@@ -70,7 +70,7 @@ with and why, each line with its owner.
   went to the payload and which stayed in backend, with the reason for each.
 - `.github/workflows/ci.yml` — `sync-tool-suites`, this repository's own
   suites and checks, and `sync-tool-viewer`, the
-  viewer's in two halves at once, by a name's last letter, over which
+  viewer's, those that hold the page to a time alone, over which
   `sync-tool` reports; and `payload-suites`, which applies the payload to a
   worktree of the commit and runs the payload's suites there, with
   `payload-viewer`, which runs the viewer's in such a tree. What is required on
