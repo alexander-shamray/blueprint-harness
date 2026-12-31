@@ -2530,8 +2530,8 @@ it before `wake` can call the backlog drained. The record is the runs' own
 ## Beside a sync
 
 Until 2026-12-28 a sync ran alone, whatever it changed. That night began with
-eight groups ready and four seats, and two syncs, one after the other, held
-three of the seats empty for 26 minutes (blueprint-harness#1745). Yet 45
+eight groups ready and four seats, and two syncs, one after the other, kept
+all eight waiting for 26 minutes (blueprint-harness#1745). Yet 45
 of that repository's first 92 syncs changed no hook and no settings.
 
 **Two tests, both read from the proved head.** `sync-launch` lists what the head
@@ -2584,20 +2584,37 @@ and whether one needs a rebase is what step 6 asks of any group when `main`
 moves. Between a sync's claimed merge and its `verify` nothing launches, as
 before.
 
-**What it saves is to be measured on three nights before and three after**, as
-the minutes from a sync's `launched` in `state.json` to the time of its
-`sync-<n>.session.json`, summed over the syncs that ran alone. Before, on
-blueprint-harness, where every sync did:
+**What it saves was measured on three nights before and the first three after
+that took a sync**, on blueprint-harness. A sync's minutes run from its
+`launched` in `state.json` to the time of its `sync-<n>.session.json`; it ran
+alone in those when no other group of the night was running. The last sync of
+the third night is the one that brought the change in.
 
-| Night | Syncs | Minutes a sync ran alone |
-|---|---|---|
-| `20261225-065229` | 9 | 274 |
-| `20261227-160857` | 2 | 30 |
-| `20261228-094606` | 2 | 20 |
+| Night | Syncs | Minutes they ran | Of them alone |
+|---|---|---|---|
+| Before: `20261225-065229` | 9 | 274 | 274 |
+| `20261227-160857` | 2 | 30 | 30 |
+| `20261228-094606` | 3 | 35 | 35 |
+| After: `20261228-182228` | 4 | 53 | 18 |
+| `20261229-183237` | 1 | 11 | 11 |
+| `20261229-225228` | 1 | 11 | 8 |
 
-The first two nights kept only the pairs they ended with, so the seats that
-stood empty in those minutes cannot be counted. On the third there were three,
-which makes an hour of one seat.
+So a sync ran alone for all of its time before and for half of it after. Over
+all ten nights with a sync up to 2026-12-30 it was 108 minutes of 165, in 13
+syncs. Seven of the 13 had nothing beside them: two changed a guard, and on the
+nights of the other five no second seat was given while the sync ran. The
+minutes alone for one sync, 24 before and 8 over those ten nights, overstate the
+change, since a sync itself also became shorter, from 24 minutes to 13.
+
+**Seats that stood empty are fewer than the minutes alone**, since a conductor
+moves a seat to another repository. The night of `20261228-094606` began with
+four, and its conductor took three back within four minutes, so at most 12
+minutes of one seat were lost there, though its groups waited on. The first two
+nights kept only the pairs they ended with, so theirs are not counted. Each of
+the ten nights after held one seat, the sync's own, when its sync started, or
+two with a group in the other. Six times a seat was given while a sync ran, and
+a group took it within three minutes: 8 minutes of one seat in all, 4 of them on
+the first three nights.
 
 ## When the night ends
 
