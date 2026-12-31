@@ -1,10 +1,11 @@
-"""The recorded seconds the harness suite's slices are cut by: written from `main`'s last green runs, and the one issue
-filed when the cut has grown lopsided or too long. Committed, not read at run time: each slice cuts the suite on its
-own, so all must read the same seconds, and a leg's proof (`harness-legs.py`) has to move with them."""
+"""The recorded seconds the harness suite's slices are cut by: the medians of `main`'s last green runs, and the one
+issue filed when the cut has grown lopsided or too long. Committed, not read at run time: each slice cuts the suite on
+its own, so all must read the same seconds, and a leg's proof (`harness-legs.py`) has to move with them."""
 
 import importlib.util
 import json
 import re
+import statistics
 import subprocess
 import tempfile
 from pathlib import Path
@@ -19,6 +20,9 @@ CLASS = re.compile(r"\w+(?:\.\w+)+", re.ASCII)
 SLICE = re.compile(r"slice (\d+)/(\d+)")
 # A leg `main` had proved ran nothing and kept no time, so a system's last timed run may be several pushes back.
 RUNS = 40
+# How many of them a class's seconds are the median of. One hosted Windows machine ran the same slice in 737 s of
+# classes where another took 1235, so the seconds of one run cut the suite by which machine each class happened to meet.
+SAMPLES = 5
 # How many times an even cut's longest slice the longest has to cost before a renewal is worth a pull request and a sync
 # to every target. Slices cut even came back 1.2 times apart from that, since one hosted machine is slower than another.
 GAIN = 1.3
@@ -30,12 +34,16 @@ TITLE = "The harness suite's slices are out of balance"
 
 
 class Timed:
-    """One system's whole suite as one run of `main` timed it: the slices' lines, in order, and the commit."""
+    """One system's whole suite as `main` last timed it: that run's commit and slices' lines, in order, and each of its
+    classes' median seconds over it and the runs before it."""
 
-    def __init__(self, commit: str, lines: list[dict]):
+    def __init__(self, commit: str, lines: list[dict], before: tuple[list[dict], ...] = ()):
         self.commit, self.lines = commit, lines
-        self.classes = {name: seconds for line in lines for name, seconds in line["classes"].items()
-                        if CLASS.fullmatch(name)}
+        taken = [{name: seconds for line in run for name, seconds in line["classes"].items()} for run in (
+            lines,
+            *before)]
+        self.classes = {name: round(statistics.median(run[name] for run in taken if name in run), 3)
+                        for name in taken[0] if CLASS.fullmatch(name)}
 
 
 def whole(lines: list[dict]) -> list[dict] | None:
@@ -67,7 +75,7 @@ def downloaded(run: int, gh=run_gh) -> list[dict]:
 
 
 def newest(gh=run_gh, read=downloaded) -> dict[str, Timed]:
-    """Each system's last green push run to `main` that timed its whole suite."""
+    """Each system's suite as `main`'s last green push runs timed it whole, `SAMPLES` of them if there are as many."""
     runs = json.loads(gh([
         "run",
         "list",
@@ -83,17 +91,19 @@ def newest(gh=run_gh, read=downloaded) -> dict[str, Timed]:
         str(RUNS),
         "--json",
         "databaseId,headSha"]))
-    timed = {}
+    found = {system: [] for system in SYSTEMS}
     for run in runs:
+        if all(len(taken) == SAMPLES for taken in found.values()):
+            break
         lines = read(run["databaseId"], gh)
-        for system in SYSTEMS:
-            ordered = whole([line for line in lines if line["os"] == system]) if system not in timed else None
+        for system, taken in found.items():
+            ordered = whole([line for line in lines if line["os"] == system]) if len(taken) < SAMPLES else None
             if ordered:
-                timed[system] = Timed(run["headSha"], ordered)
-        if len(timed) == len(SYSTEMS):
-            return timed
-    missing = ", ".join(system for system in SYSTEMS if system not in timed)
-    raise PinError(f"none of main's last {len(runs)} green runs timed the whole suite on {missing}")
+                taken.append((run["headSha"], ordered))
+    missing = ", ".join(system for system, taken in found.items() if not taken)
+    if missing:
+        raise PinError(f"none of main's last {len(runs)} green runs timed the whole suite on {missing}")
+    return {system: Timed(*taken[0], tuple(lines for _, lines in taken[1:])) for system, taken in found.items()}
 
 
 def text(timed: dict[str, Timed]) -> str:
