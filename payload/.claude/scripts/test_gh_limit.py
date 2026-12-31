@@ -329,10 +329,12 @@ limit_slept 60 || echo "$?"; [ -e "$LIMIT_MARK" ] || echo gone""")
         self.assertEqual(os.name != "nt", made.exists())
 
     def test_a_file_the_shell_cannot_make_is_mktemps(self):
-        # A name already taken, a link's among them, is never written through.
+        # A name already taken, a link's among them, is never written through. macOS's bash 3.2 has no `BASHPID`, and
+        # never takes this branch but here.
         result = self.shell(
-            'RANDOM=1; at="/tmp/gh-read.$BASHPID.$RANDOM$RANDOM"; echo kept > "$at"; RANDOM=1; MSYSTEM=x; OSTYPE=msys; '
-            'hold_said; [ "$held" != "$at" ] && [ -f "$held" ] && cat "$at"; rm -f "$at" "$held"')
+            'BASHPID=${BASHPID:-$$}; RANDOM=1; at="/tmp/gh-read.$BASHPID.$RANDOM$RANDOM"; '
+            'echo kept > "$at"; RANDOM=1; MSYSTEM=x; OSTYPE=msys; hold_said; '
+            '[ "$held" != "$at" ] && [ -f "$held" ] && cat "$at"; rm -f "$at" "$held"')
         self.assertEqual((0, "kept"), (result.returncode, result.stdout.strip()), result.stderr)
 
     def test_the_library_is_read_by_a_shell_in_posix_mode(self):
