@@ -83,10 +83,12 @@ jobs:
           PRIVATE_TARGETS: '[]'
         shell: python harness_sync/side_by_side.py {0}
         run: |
-          python -m unittest discover -s harness_sync/tests -t . -p 'test_*[hty].py'
-          python -m unittest discover -s viewer -t . -p 'test_page_*[!gsy].py'
-          python -m unittest discover -s viewer -t . -p 'test_page_*s.py'
+          python -m unittest discover -s harness_sync/tests -t . -p 'test_*y.py'
+          python -m unittest discover -s viewer -t . -p 'test_page_*[!ghsy].py'
           python -m unittest discover -s harness_sync/tests -t . -p 'test_*[!hty].py'
+          python -m unittest discover -s harness_sync/tests -t . -p 'test_*[ht].py'
+          python -m unittest discover -s viewer -t . -p 'test_page_*h.py'
+          python -m unittest discover -s viewer -t . -p 'test_page_*s.py'
           python -m unittest discover -s viewer -t . -p 'test_[!p]*.py'
           python -m unittest discover -s viewer -t . -p 'test_p[!a]*.py'
           python -m unittest discover -s viewer -t . -p 'test_par*.py'
@@ -440,7 +442,8 @@ jobs:
         working-directory: ${{ runner.temp }}/rendered
         shell: python harness_sync/side_by_side.py {0}
         run: |
-          python -m unittest discover -s viewer -t . -p 'test_page_*[!gsy].py'
+          python -m unittest discover -s viewer -t . -p 'test_page_*[!ghsy].py'
+          python -m unittest discover -s viewer -t . -p 'test_page_*h.py'
           python -m unittest discover -s viewer -t . -p 'test_page_*s.py'
           python -m unittest discover -s viewer -t . -p 'test_[!p]*.py'
           python -m unittest discover -s viewer -t . -p 'test_p[!a]*.py'

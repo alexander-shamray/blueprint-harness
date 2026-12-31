@@ -135,11 +135,11 @@ class EverySuiteRunsWhereItIsMeantTo(unittest.TestCase):
             ("sync-tool", line, "", "measure/test_x.py"),
             ("sync-tool", "discover -s viewer", "discover -s measure", "viewer/test_y.py"),
             ("sync-tool", "discover -s viewer", "discover -s measure", "measure/test_y.py"),
-            ("sync-tool", "[!gsy]", "[!sy]", "viewer/test_page_g.py"),
+            ("sync-tool", "[!ghsy]", "[!hsy]", "viewer/test_page_g.py"),
             ("sync-tool", "test_page_*s.py", "test_page_*z.py", "viewer/test_page_s.py"),
             ("sync-tool", "[gy]", "[y]", "viewer/test_page_g.py"),
             ("sync-tool", "[!hty]", "[!ht]", "harness_sync/tests/test_y.py"),
-            ("sync-tool", "[hty]", "[ht]", "harness_sync/tests/test_y.py"),
+            ("sync-tool", "test_*y.py", "test_*z.py", "harness_sync/tests/test_y.py"),
             ("payload-suites", " && matrix.slice == 1\n", "\n", "payload/.github/commit-gate/test_x.py"),
             (
                 "payload-suites",
