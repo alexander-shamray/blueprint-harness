@@ -2494,8 +2494,8 @@ reviewer runs on its own profile's model (`docs/harness/token-rules.md`,
 *Which model a subagent runs on*).
 
 **Each exit lists again.** A sync's outcome can change what is open, so the
-reads after an exit are `list` and `verify` as well as the issues. So are those
-after a watch's `pairs:` exit: a conductor raises a night's number for a sync
+reads after an exit are `list` and `verify` as well as the issues. A watch's
+`pairs:` exit runs those two alone: a conductor raises a night's number for a sync
 opened while its one long group ran, which no read of the night's own has shown
 it (blueprint-harness#1867), and the seat would stand idle until that group ends.
 `sync-launch` refuses a group this run holds, so a sync that stopped on a closed
