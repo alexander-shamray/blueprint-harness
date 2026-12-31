@@ -1,5 +1,5 @@
 {
-  "harness_commit": "f5c782eea9d03cc503e491ef17a9d7d1ae878aa5",
+  "harness_commit": "05f8dfdf723221f808fd9e6e63ffef4328e5cc47",
   "files": {
     ".claude/agents/branch-reviewer.md": "34e95769be8ef8585f15763518ef057fb76904eb7bb812ff603f6fd9d99d7ed5",
     ".claude/agents/bug-auditor.md": "6219201313c10252798ff249570298f4de6ad6a66690f3dc40510fd76859b4d7",
@@ -114,7 +114,7 @@
     ".claude/scripts/review_brief.py": "5b950a8785e6a142a38d43bc174af90e76d5df1eacc331c193067201ce8bf330",
     ".claude/scripts/review_helpers.py": "fecb101634caecae076f6026b5b397e8b70aa55d4306ea0c184f0633febec744",
     ".claude/scripts/security_alerts.py": "8b8e34b556afd170bd72f6f3860f4a3aa129e2fbfd2f7d9b91db4da1934b1630",
-    ".claude/scripts/shard-harness-suite.py": "7989cffa3ff59818b0c7627b6af35b3238804025bc5c980eed80a5b53f9e440d",
+    ".claude/scripts/shard-harness-suite.py": "5246e8d2e140f90bc41cfe46f2f417ae2e9683985d177e2612dadb30101bcf2f",
     ".claude/scripts/suite-seconds.json": "64f17340f876462c12fdd885cf0ef446e3822830865d9533316e6584de7d5382",
     ".claude/scripts/suite_select.py": "42f4cac11646a7aabb658fc145ed58eff82e229f6647648b2649812756113fff",
     ".claude/scripts/suite_side.py": "36205d6387fd5ccf3879d87957d652662ec9b246c608d86569784843cb4a5f3f",
