@@ -38,6 +38,14 @@ concurrency:
   cancel-in-progress: ${{ inputs.ref && true || github.ref != 'refs/heads/main' }}
 
 jobs:
+  # What `payload-suites-last` waits for, so that GitHub is asked for its macOS leg after every other leg of this run.
+  # First here, so it is asked for first: the leg starts no sooner than this ends.
+  before-last:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: echo "The long macOS legs are asked for."
+
   # Which job runs which suite is held by `harness_sync/tests/test_suite_jobs.py`, so a split loses none. The job id is
   # the required-check context in the `main` ruleset; renaming it makes every pull request wait for a check that never
   # reports. One job, the viewer's suites in it too, since an account runs only so many at once.
@@ -200,17 +208,14 @@ jobs:
           - os: ubuntu-latest
             slice: 2
             slices: 2
-          # An account runs five macOS jobs at once and two runs ask for six, so one leg waits out the first to end: a
-          # shorter one, the legs being spans of slices. A long one stays under a Windows leg's time, or a run alone pays.
+          # The two long macOS legs, spans of slices; `payload-suites-last` has the short one. A long one stays near a
+          # Windows leg's time, or a run alone pays.
           - os: macos-latest
-            slice: 1-3
-            slices: 8
+            slice: 1-4
+            slices: 10
           - os: macos-latest
-            slice: 4-6
-            slices: 8
-          - os: macos-latest
-            slice: 7-8
-            slices: 8
+            slice: 5-8
+            slices: 10
           - os: windows-latest
             slice: 1
             slices: 8
@@ -244,7 +249,7 @@ jobs:
         # Git's bash on Windows, so the one script below serves all three; the Defender switch and the move of TEMP
         # set their own.
         shell: bash
-    steps:
+    steps: &leg-steps
       # Depth 2 keeps the merge commit's parents, which the decision compares. The ref as `sync-tool`'s.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -410,6 +415,25 @@ jobs:
           path: ${{ runner.temp }}/harness-proof
           key: ${{ steps.reach.outputs.key }}
 
+  # The short macOS leg. An account runs five macOS jobs at once and two runs ask for six, so one leg waits for another
+  # to end, and GitHub picks which among those asked for together. Asked for after both runs' long legs, it is always a
+  # short one, behind the other short one. So it is cut to take, twice over, about what a long leg takes.
+  payload-suites-last:
+    name: payload-suites (${{ matrix.os }}, slice ${{ matrix.slice }} of ${{ matrix.slices }})
+    needs: before-last
+    strategy:
+      matrix:
+        include:
+          - os: macos-latest
+            slice: 9-10
+            slices: 10
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps: *leg-steps
+
   # The viewer's suites against the payload, so a payload change that breaks the viewer is red in its own pull
   # request rather than in the next sync's local suites. The tree is made as `payload-suites` makes it.
   payload-viewer:
@@ -484,20 +508,20 @@ jobs:
           echo "payload-suites: $RESULT"
           [ "$RESULT" = success ]
 
-  # As `payload-windows`, for the macOS slices.
+  # As `payload-ubuntu`, for the macOS slices, which two jobs run.
   payload-macos:
     name: payload-suites (macos-latest)
-    needs: payload-suites
+    needs: [payload-suites, payload-suites-last]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Every slice passed
         env:
-          RESULT: ${{ needs.payload-suites.result }}
+          NEEDS: ${{ toJSON(needs) }}
         run: |
-          echo "payload-suites: $RESULT"
-          [ "$RESULT" = success ]
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$NEEDS"
+          jq -e 'length > 0 and all(.[]; .result == "success")' <<<"$NEEDS" > /dev/null
 
   # A red push run is an issue, which outlives the run and is what `/ship` step 6 reads through `main-red-open.sh`.
   # A job that hits its timeout or that no runner picks up reports `cancelled`, and `failure()` is false for that.
@@ -506,8 +530,10 @@ jobs:
   # `harness_sync/tests/test_main_red_job.py` holds `needs` to every other job here.
   main-red:
     needs:
+      - before-last
       - sync-tool
       - payload-suites
+      - payload-suites-last
       - payload-viewer
       - payload-ubuntu
       - payload-windows

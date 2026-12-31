@@ -1440,7 +1440,10 @@ The job's legs run that suite through
 its `--selective` runs only the classes the branch reaches. Ubuntu runs it as
 two legs, macOS as three and Windows as eight, `--slice <i>/<n>` of it, a macOS
 leg a span of them, `<i>-<j>/<n>`, two long and one short, since an account runs
-five macOS jobs at once and two pull requests' runs ask for six. The
+five macOS jobs at once and two pull requests' runs ask for six. The short one
+is a job of its own, `payload-suites-last`, which waits for `before-last`, a job
+of a few seconds, so that both runs ask for it after their long legs and the leg
+left waiting is always a short one behind another. The
 first Ubuntu leg runs the gate suites too. No leg reports a required check: the
 `payload-macos` and `payload-windows` jobs report `payload-suites
 (macos-latest)` and `payload-suites (windows-latest)` over the legs, and
@@ -1826,7 +1829,8 @@ direct pushes are refused, and nobody bypasses it. Eight checks must pass:
 `windows-latest`, `macos-latest`) from `ci.yml`, each of the three a last job
 that runs no suite and is green only where every job it needs passed:
 `payload-ubuntu` over the
-slices and `payload-viewer`, `payload-windows` and `payload-macos` over the slices; and
+slices and `payload-viewer`, `payload-windows` over the slices, and `payload-macos` over
+the slices and `payload-suites-last`; and
 `commit-gate`, `closure-gate` and `harness-drift` from the workflows the root
 renders, and `rulesets` from `rulesets.yml`.
 

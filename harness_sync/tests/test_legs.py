@@ -13,6 +13,7 @@ from unittest import mock
 
 from harness_sync.__main__ import main
 from harness_sync.legs import REACH, changed_paths, reaches, should_test
+from harness_sync.tests.test_main_red_job import _jobs
 
 ROOT = Path(__file__).resolve().parents[2]
 CI = ROOT / ".github" / "workflows" / "ci.yml"
@@ -167,7 +168,7 @@ class TheProofStepsTests(unittest.TestCase):
     """The workflow around the proof: who asks for one, who records one, and that no failure of either skips a leg."""
 
     def setUp(self) -> None:
-        code = "\n".join(_code_lines(CI)).split("\n  payload-suites:\n", 1)[1].split("\n  payload-viewer:", 1)[0]
+        code = "\n".join(_code_lines(CI)).split("\n  payload-suites:\n", 1)[1].split("\n  payload-", 1)[0]
         self.steps = re.split(r"(?m)^      - ", code)[1:]
 
     def named(self, name: str) -> tuple[int, str]:
@@ -330,12 +331,17 @@ class WhatTheFilterLooksAtTests(unittest.TestCase):
         self.assertIn("fetch-depth: 2", code.split("  payload-suites:", 1)[1])
 
 
-def _legs() -> list[dict[str, str]]:
-    """Each `payload-suites` leg as the matrix's `include` lists it, keys and values as written."""
-    job = "\n".join(_code_lines(CI)).split("\n  payload-suites:\n", 1)[1].split("\n  payload-", 1)[0]
-    block = job.split("        include:\n", 1)[1].split("\n    runs-on:", 1)[0]
+# The jobs whose matrices list the legs: the second's is asked for once every leg of the first is.
+LEGS = ("payload-suites", "payload-suites-last")
+
+
+def _legs(*jobs: str) -> list[dict[str, str]]:
+    """Each leg of `jobs`, or of both, as the matrix's `include` lists it, keys and values as written."""
+    code = "\n".join(_code_lines(CI))
+    blocks = [code.split(f"\n  {job}:\n", 1)[1].split("        include:\n", 1)[1].split("\n    runs-on:", 1)[0]
+              for job in jobs or LEGS]
     legs = []
-    for line in block.splitlines():
+    for line in "\n".join(blocks).splitlines():
         entry = re.fullmatch(r"          (?:(- )|  )(\w+): (\S+)", line)
         if entry is None:
             continue
@@ -371,12 +377,32 @@ class TheSlicesTests(unittest.TestCase):
                 self.assertGreater(count, 1)
                 self.assertEqual(list(range(1, count + 1)), sorted(n for leg in sliced for n in ran(leg)))
 
-    def test_macos_has_two_long_legs_and_a_shorter_one(self) -> None:
-        # An account runs five macOS jobs at once and two runs ask for six, so one leg waits for the first to end.
-        lengths = sorted(len(ran(leg)) for leg in _legs() if leg["os"] == "macos-latest")
-        self.assertEqual(3, len(lengths))
-        self.assertLess(lengths[0], lengths[1])
-        self.assertEqual(lengths[1], lengths[2])
+    def test_macos_has_two_long_legs_and_a_shorter_one_asked_for_last(self) -> None:
+        # An account runs five macOS jobs at once and two runs ask for six, so one leg waits for another to end: a short
+        # one, where both runs asked for their long ones first.
+        long, last = (_legs(job) for job in LEGS)
+        lengths = [len(ran(leg)) for leg in long if leg["os"] == "macos-latest"]
+        self.assertEqual(2, len(lengths))
+        self.assertEqual(lengths[0], lengths[1])
+        self.assertEqual(["macos-latest"], [leg["os"] for leg in last])
+        self.assertLessEqual(2 * len(ran(last[0])), lengths[0])
+
+    def test_the_last_leg_waits_for_a_job_that_waits_for_none(self) -> None:
+        jobs = _jobs()
+        self.assertIn("\n    needs: before-last\n", jobs[LEGS[1]])
+        self.assertNotIn("needs:", jobs[LEGS[0]])
+        # The first in the file, so the first GitHub is asked for, and one that neither waits, tests nor checks out.
+        self.assertEqual("before-last", next(iter(jobs)))
+        self.assertNotRegex(jobs["before-last"], r"needs:|uses:|\bif:|python")
+
+    def test_the_last_leg_is_run_as_the_others_are(self) -> None:
+        # What differs is what it waits for and its matrix, so nothing a leg needs is given to one job alone.
+        shapes = []
+        for name in LEGS:
+            job = _jobs()[name].replace("      fail-fast: false\n", "").replace("    needs: before-last\n", "")
+            shapes.append(re.sub(r"        include:\n(?:          .+\n)+", "", job).strip())
+        self.assertIn("Test the review helpers", shapes[0])
+        self.assertEqual(shapes[0].replace("steps: &leg-steps", "steps:"), shapes[1])
 
     def test_no_leg_reports_a_required_context(self) -> None:
         # The ruleset matches a check by its name, so a slice under the whole's name would pass for all of them.
@@ -387,16 +413,15 @@ class TheSlicesTests(unittest.TestCase):
 
     def test_a_sliced_systems_context_is_green_only_on_every_leg_green(self) -> None:
         code = "\n".join(_code_lines(CI))
-        # Ubuntu's, which needs the viewer's job too, is run by `test_suite_jobs.py`.
-        for system in ("macos-latest", "windows-latest"):
-            with self.subTest(system=system):
-                job = re.split(r"\n  (?=\S)", code.split(f"\n  payload-{system.split('-')[0]}:\n", 1)[1], maxsplit=1)[0]
-                self.assertIn(f"    name: payload-suites ({system})\n", job)
-                self.assertIn("    needs: payload-suites\n", job)
-                # Skipped by its condition, a job passes a required check, so it runs on a cancelled run and reads it.
-                self.assertIn("    if: always()\n", job)
-                self.assertIn("RESULT: ${{ needs.payload-suites.result }}", job)
-                self.assertIn('[ "$RESULT" = success ]', job)
+        # Ubuntu's and macOS's, which need another job too, are run by `test_suite_jobs.py`.
+        self.assertEqual({"macos-latest"}, {leg["os"] for leg in _legs(LEGS[1])})
+        job = re.split(r"\n  (?=\S)", code.split("\n  payload-windows:\n", 1)[1], maxsplit=1)[0]
+        self.assertIn("    name: payload-suites (windows-latest)\n", job)
+        self.assertIn("    needs: payload-suites\n", job)
+        # Skipped by its condition, a job passes a required check, so it runs on a cancelled run and reads it.
+        self.assertIn("    if: always()\n", job)
+        self.assertIn("RESULT: ${{ needs.payload-suites.result }}", job)
+        self.assertIn('[ "$RESULT" = success ]', job)
 
     def test_the_comment_gate_fixture_runs_on_one_windows_slice(self) -> None:
         code = "\n".join(_code_lines(CI))
