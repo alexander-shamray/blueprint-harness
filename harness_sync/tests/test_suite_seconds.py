@@ -37,6 +37,10 @@ class WhichRunsItBelieves(unittest.TestCase):
         one, cut = [line({"m.A": 1.0})], slices({"m.A": 1.0}, {"m.B": 2.0})
         self.assertEqual(one, suite_seconds.whole(one))
         self.assertEqual(cut, suite_seconds.whole(cut[::-1]))
+        cut = [{**one, "mode": f"slice {part}"} for one, part in zip(
+            slices({"m.A": 1.0}, {"m.B": 2.0}, {"m.C": 2.0}),
+            ("1-9/12", "10-11/12", "12/12"))]
+        self.assertEqual(cut, suite_seconds.whole(cut[::-1]))
 
     def test_anything_less_than_the_suite_once_is_not(self) -> None:
         cut = slices({"m.A": 1.0}, {"m.B": 2.0})
@@ -47,6 +51,8 @@ class WhichRunsItBelieves(unittest.TestCase):
             "a slice twice beside the rest": [*cut, cut[0]],
             "a red slice": [cut[0], {**cut[1], "exit": 1}],
             "a red whole": [line({"m.A": 1.0}, exit=1)],
+            "spans that overlap": [{**cut[0], "mode": "slice 1-2/3"}, {**cut[1], "mode": "slice 2-3/3"}],
+            "spans that miss a slice": [{**cut[0], "mode": "slice 1-2/4"}, {**cut[1], "mode": "slice 4/4"}],
             "two counts": [cut[0], {**cut[1], "mode": "slice 2/3"}],
             "tests in no slice": [cut[0], {**cut[1], "tests": 0}],
             "a selection": [line({}, mode="selective")]}
@@ -144,6 +150,15 @@ class WhenItAsksForANewCut(unittest.TestCase):
     def test_a_slower_machine_is_not_a_lopsided_cut(self) -> None:
         # What an even cut of five came back as on hosted Windows: 999 s of classes on one slice, 838 the even share.
         self.assertEqual([], self.asks({"m.A": 6.0, "m.B": 6.0}, {"m.C": 4.0, "m.D": 4.0}))
+
+    def test_legs_cut_unlike_on_purpose_are_judged_by_their_own_spans(self) -> None:
+        # Two thirds beside one: 20 s against 10 is even for those spans, and 1.33 times the even cut in two halves.
+        cut = slices({"m.A": 10.0, "m.B": 10.0}, {"m.C": 5.0, "m.D": 5.0})
+        for spans, asked in ((("1-2/3", "3/3"), 0), (("1/2", "2/2"), 1)):
+            with self.subTest(spans=spans):
+                legs = [{**one, "mode": f"slice {span}"} for one, span in zip(cut, spans)]
+                found = suite_seconds.lopsided(ROOT, {"darwin": suite_seconds.Timed(SHA, legs)})
+                self.assertEqual(asked, len(found), found)
 
     def test_a_cut_a_renewal_would_even_out_asks_for_one(self) -> None:
         found = self.asks({"m.A": 10.0, "m.B": 6.0}, {"m.C": 4.0})

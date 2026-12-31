@@ -17,7 +17,7 @@ RUNNER = "payload/.claude/scripts/shard-harness-suite.py"
 SYSTEMS = ("darwin", "linux", "win32")
 ARTEFACT = "harness-timings-"
 CLASS = re.compile(r"\w+(?:\.\w+)+", re.ASCII)
-SLICE = re.compile(r"slice (\d+)/(\d+)")
+SLICE = re.compile(r"slice (\d+)(?:-(\d+))?/(\d+)")
 # A leg `main` had proved ran nothing and kept no time, so a system's last timed run may be several pushes back.
 RUNS = 40
 # How many of them a class's seconds are the median of. One hosted Windows machine ran the same slice in 737 s of
@@ -46,20 +46,24 @@ class Timed:
                         for name in taken[0] if CLASS.fullmatch(name)}
 
 
+def span(line: dict) -> tuple[int, int, int] | None:
+    """The first and last slice a timing line ran and how many there are, or None where it ran no slice."""
+    part = SLICE.fullmatch(line["mode"])
+    return part and (int(part[1]), int(part[2] or part[1]), int(part[3]))
+
+
 def whole(lines: list[dict]) -> list[dict] | None:
     """One system's lines in slice order when they are the whole suite once, each green; None for anything less."""
     if len(lines) == 1 and lines[0]["mode"] == "whole":
         return lines if lines[0]["exit"] == 0 else None
-    parts = {}
-    for line in lines:
-        part = SLICE.fullmatch(line["mode"])
-        if part is None or line["exit"] != 0:
-            return None
-        parts[int(part[1])] = (int(part[2]), line)
-    # `len(lines)` too: a slice timed twice in one run is two times for its classes, and neither is chosen here.
-    if not parts or {count for count, _ in parts.values()} != {len(lines)} or len(parts) != len(lines):
+    if not lines or any(span(line) is None or line["exit"] != 0 for line in lines):
         return None
-    ordered = [parts[index][1] for index in sorted(parts)]
+    ordered = sorted(lines, key=span)
+    # Each slice once: one timed twice in a run is two times for its classes, and neither is chosen here.
+    ran = [index for first, last, _ in map(span, ordered) for index in range(first, last + 1)]
+    counts = {count for _, _, count in map(span, ordered)}
+    if len(counts) != 1 or ran != list(range(1, counts.pop() + 1)):
+        return None
     return ordered if sum(line["tests"] for line in ordered) == ordered[0]["discovered"] else None
 
 
@@ -116,14 +120,21 @@ def text(timed: dict[str, Timed]) -> str:
     return f'{{\n  "commit": {commits},\n  "seconds": {{\n{rows}\n  }}\n}}\n'
 
 
-def loads(root: Path, seconds: dict[str, float], slices: list[list[str]]) -> tuple[list[float], list[float]]:
-    """What each of `slices` costs at `seconds`, and what each would were the runner to cut by them, by its own rule."""
+def loads(
+    root: Path,
+    seconds: dict[str, float],
+    legs: list[list[str]],
+    spans: list[tuple[int, int, int]]
+) -> tuple[list[float], list[float]]:
+    """What each of `legs`, the classes a leg ran, costs at `seconds`, and what each would were the runner to cut by
+    them, by its own rule, each leg running its slices of `spans`."""
     spec = importlib.util.spec_from_file_location("shard_harness_suite_costs", root / RUNNER)
     runner = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(runner)
     runner.WEIGHT = seconds
-    recut = runner.partition([f"{name}.x" for name in sorted(seconds)], len(slices))
-    ran = [[f"{name}.x" for name in names] for names in slices]
+    cut = runner.partition([f"{name}.x" for name in sorted(seconds)], spans[0][2])
+    recut = [[test_id for ids in cut[first - 1:last] for test_id in ids] for first, last, _ in spans]
+    ran = [[f"{name}.x" for name in names] for names in legs]
     return tuple([sum(runner.costed(ids)[1].values()) for ids in cut] for cut in (ran, recut))
 
 
@@ -139,7 +150,8 @@ def lopsided(root: Path, timed: dict[str, Timed]) -> list[str]:
             root,
             one.classes,
             [[name for name in line["classes"] if name in one.classes]
-             for line in one.lines])
+             for line in one.lines],
+            [span(line) for line in one.lines])
         gain, wall = max(ran) / max(recut), max(line["wall"] for line in one.lines)
         at = f"`{system}`, {count} slices at `{one.commit}`"
         if gain >= GAIN:
