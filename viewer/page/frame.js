@@ -6,7 +6,7 @@ import { conductPart, nightly, ran, startingPart, queueLines, nightPart, setPlac
 import { seenYours, drafts, showYours } from "./owner.js";
 import { warmed, showHeat, showResources } from "./resources.js";
 import {
-  standing, reading, chosen, session, opened, readAt, listAt, spot, settleLog, settleList, leavePlaces, listFree,
+  standing, reading, chosen, session, opened, listAt, notePlace, settleLog, settleList, leavePlaces, listFree,
   bring, showWays, leave, stand, seek, bringOut, letGo, widen
 } from "./journal.js";
 import {
@@ -27,7 +27,7 @@ function write(next) {
     only, synced, chain: chain ?? "", task: picked ?? "", bumped: bumped ?? "", find: $("find").value, cam: snap(),
     run: chosen?.key ?? "", stand: chosen ? "" : standing?.key ?? mem.stand, kind: $("kind").value, search: $("search").value,
     // Until a journal is open, what was kept of one is still to be used.
-    ...reading() ? { agent: $("agent").value || "", session, read: spotted = readAt ?? spot(), follow: $("follow").checked } : { agent: mem.agent, session: mem.session, read: mem.read, follow: mem.follow },
+    ...reading() ? { agent: $("agent").value || "", session, read: notePlace(), follow: $("follow").checked } : { agent: mem.agent, session: mem.session, read: mem.read, follow: mem.follow },
     all: $("all").checked, archive: $("archive").open, unfolded: [...unfolded].slice(-200), seen: seenYours, drafts, list: listAt ?? listSpot(),
     ...Object.fromEntries(LOOKS.map(name => [name, $(name).value || mem[name]])) };
   owed = due;
@@ -53,8 +53,6 @@ const named = () => { const [page, ...rest] = location.hash.slice(1).split("&"),
   // A wide window writes `#log` over an open journal, so a phone led to that address opens it; one the page wrote itself has a state.
   const journal = page === "journal" || phone.matches && page === "log" && !!names.get("run") && history.state === null;
   return { page: page === "journal" ? "log" : PAGES.includes(page) ? page : null, journal, task: names.get("task"), run: names.get("run") }; };
-// The entry last read, for a window that changes its width.
-let spotted = null;
 // One click may change two of the three and is one step of the history. What the page changed by itself is none. A step keeps
 // that it was made here, so that there is one to go back by, and any other address the page has stood at that it is the page's own. The page puts itself where it was, for it alone knows when that is drawn.
 history.scrollRestoration = "manual";
@@ -216,6 +214,6 @@ addEventListener("popstate", () => {
 });
 
 export {
-  save, place, PAGES, screenNow, named, spotted, go, lose, ask, GRAPH, toSources, breaks, panelled, latest, drawn,
+  save, place, PAGES, screenNow, named, go, lose, ask, GRAPH, toSources, breaks, panelled, latest, drawn,
   runs, turnTo
 };

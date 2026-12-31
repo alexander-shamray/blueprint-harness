@@ -24,8 +24,11 @@ const mem = recall();
 
 // What scrolls a list or a journal: itself, but on a phone the page, which has one of them at a time. What is out of sight has
 // no scroll, so none is read of it or given to it.
-const phone = matchMedia("(max-width: 599px), (max-height: 559px) and (max-width: 950px)"), inSight = box => box.checkVisibility();
+const PHONE = "(max-width: 599px), (max-height: 559px) and (max-width: 950px)", phone = matchMedia(PHONE), inSight = box => box.checkVisibility();
 const rolls = box => !phone.matches ? box : inSight(box) ? document.documentElement : { scrollTop: 0 };
+// Tells that `phone` has changed. Chrome tells no change of a query that was read between the new width and its word, so this one
+// is never read.
+const phoneTurns = matchMedia(PHONE);
 // Where the pages a phone's reader left had been scrolled to.
 const tops = {};
 // Whether the head has gone up from over a list or a journal on a phone, whose reader is then at a place in it and not on the page.
@@ -48,4 +51,4 @@ function opens(button, key, box, fill, stands = false) {
   show();
 }
 
-export { NEW, LOOKS, mem, phone, inSight, rolls, tops, steady, listSpot, unfolded, opens };
+export { NEW, LOOKS, mem, phone, phoneTurns, inSight, rolls, tops, steady, listSpot, unfolded, opens };
