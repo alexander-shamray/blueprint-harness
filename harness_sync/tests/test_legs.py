@@ -345,6 +345,12 @@ def _legs() -> list[dict[str, str]]:
     return legs
 
 
+def ran(leg: dict[str, str]) -> range:
+    """The slices a leg runs, by its `slice`: one, or a span as `1-5`."""
+    first, _, last = leg["slice"].partition("-")
+    return range(int(first), int(last or first) + 1)
+
+
 class TheSlicesTests(unittest.TestCase):
     """Each host runs the suite in slices, which are only the suite where they are each of one count, once."""
 
@@ -363,7 +369,14 @@ class TheSlicesTests(unittest.TestCase):
                 self.assertEqual(1, len(counts), counts)
                 count = int(counts.pop())
                 self.assertGreater(count, 1)
-                self.assertEqual(list(range(1, count + 1)), sorted(int(leg["slice"]) for leg in sliced))
+                self.assertEqual(list(range(1, count + 1)), sorted(n for leg in sliced for n in ran(leg)))
+
+    def test_two_runs_macos_legs_wait_out_no_long_one(self) -> None:
+        # An account runs five macOS jobs at once: two runs' six are two pairs of long legs and one short beside them,
+        # so the sixth starts once a short one ends, and is itself over before a long one.
+        long, longer, short = sorted((len(ran(leg)) for leg in _legs() if leg["os"] == "macos-latest"), reverse=True)
+        self.assertEqual(long, longer)
+        self.assertLess(2 * short, long)
 
     def test_no_leg_reports_a_required_context(self) -> None:
         # The ruleset matches a check by its name, so a slice under the whole's name would pass for all of them.
