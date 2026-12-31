@@ -17,8 +17,7 @@
   ],
   "local_suites": {
     "ci": {
-      "sync-tool-suites": ["harness_sync/tests/test_*.py", "measure/test_*.py"],
-      "sync-tool-viewer": ["viewer/test_*.py"]
+      "sync-tool": ["harness_sync/tests/test_*.py", "measure/test_*.py", "viewer/test_*.py"]
     }
   },
   "settings": {

@@ -53,7 +53,7 @@ bash payload/.github/setup-gate/doctor.sh smoke --role developer
 | Ubuntu for the suites | Optional. The WSL distribution the harness's Python suites run in, several times faster than on Windows; without it they run on Windows. | any | nothing | Windows |
 | codebase-index | Optional. The local code index the `cbx` wrapper under `.claude/skills/codebase-index/` queries; a session falls back to plain search without it. | any | nothing | Windows, macOS, Linux |
 | dotnet-coverage | Optional. Collects line coverage when `measure/coverage.py` measures a .NET target; nothing else runs it. | any | nothing | Windows, macOS, Linux |
-| actionlint | Optional. Lints the payload's workflows as CI's `sync-tool-suites` job does, when it is run locally on `payload/.github/workflows/*.yml`. | any | nothing | Windows, macOS, Linux |
+| actionlint | Optional. Lints the payload's workflows as CI's `sync-tool` job does, when it is run locally on `payload/.github/workflows/*.yml`. | any | nothing | Windows, macOS, Linux |
 | ShellCheck | Optional. The shell linter actionlint runs over each workflow `run:` block; without it on PATH the lint skips the shell and still passes. | any | nothing | Windows, macOS, Linux |
 
 ### Windows
@@ -203,8 +203,7 @@ claude
 
 ## First test
 
-The suites CI's `sync-tool-suites` and `sync-tool-viewer` jobs run. README.md, *Tests*, gives the payload's own suites,
-which need Git Bash and jq.
+The suites CI's `sync-tool` job runs. README.md, *Tests*, gives the payload's own suites, which need Git Bash and jq.
 
 ```bash
 py -3.14 -m unittest discover -s harness_sync/tests -t .

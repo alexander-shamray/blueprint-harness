@@ -4,8 +4,11 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from harness_sync import side_by_side
 
@@ -41,6 +44,29 @@ class ALineEach(unittest.TestCase):
         wait = "for _ in $(seq 200); do [ -e {} ] && exit 0; sleep 0.1; done; exit 1"
         done = self.step(f": > a; {wait.format('b')}", f": > b; {wait.format('a')}")
         self.assertEqual(0, done.returncode, done.stdout + done.stderr)
+
+    def test_no_more_lines_run_at_once_than_there_are_processors(self) -> None:
+        with tempfile.TemporaryDirectory() as home:
+            script = Path(home) / "step"
+            script.write_text("a\nb\nc\nd\ne\n", encoding="utf-8")
+            on, most, held = 0, [], threading.Lock()
+
+            def ran(line: str) -> tuple[str, int, float, bytes]:
+                nonlocal on
+                with held:
+                    on += 1
+                    most.append(on)
+                time.sleep(0.05)
+                with held:
+                    on -= 1
+                return line, 0, 0.0, b""
+            for processors, bound in ((3, 3), (1, 2), (64, 5)):
+                most.clear()
+                with self.subTest(processors=processors), mock.patch.object(side_by_side, "ran", ran), \
+                        mock.patch.object(side_by_side.os, "cpu_count", return_value=processors), \
+                        mock.patch("builtins.print"), mock.patch.object(side_by_side.sys, "stdout"):
+                    self.assertEqual(0, side_by_side.main(str(script)))
+                    self.assertEqual((5, bound), (len(most), max(most)))
 
     def test_a_lines_output_is_whole_with_what_it_said_on_stderr(self) -> None:
         done = self.step("echo a1; sleep 0.3; echo a2 >&2", "echo b1; sleep 0.3; echo b2")

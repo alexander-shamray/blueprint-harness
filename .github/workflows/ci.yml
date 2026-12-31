@@ -18,7 +18,7 @@ on:
     # A called run reads no secret its caller does not hand it.
     secrets:
       PRIVATE_TARGETS:
-        description: The private targets, which `sync-tool-suites` reads
+        description: The private targets, which `sync-tool` reads
         required: true
 
 # Read-only: the jobs test the tree and write nothing back. `main-red`, which reads only its recorder from the tree,
@@ -38,11 +38,13 @@ concurrency:
   cancel-in-progress: ${{ inputs.ref && true || github.ref != 'refs/heads/main' }}
 
 jobs:
-  # Which job runs which suite is held by `harness_sync/tests/test_suite_jobs.py`, so a split loses none.
-  sync-tool-suites:
+  # Which job runs which suite is held by `harness_sync/tests/test_suite_jobs.py`, so a split loses none. The job id is
+  # the required-check context in the `main` ruleset; renaming it makes every pull request wait for a check that never
+  # reports. One job, the viewer's suites in it too, since an account runs only so many at once.
+  sync-tool:
     runs-on: ubuntu-latest
-    # About 200 s on green runs to 2026-12-28; the bound is for a hung suite, which would otherwise hold the
-    # required check and `main-red` for GitHub's 360-minute default.
+    # The bound is for a hung suite, which would otherwise hold the required check and `main-red` for GitHub's
+    # 360-minute default.
     timeout-minutes: 10
     # Read only still: the issue-form gate below lists the repository's labels.
     permissions:
@@ -68,15 +70,26 @@ jobs:
           PRIVATE_TARGETS: ${{ secrets.PRIVATE_TARGETS }}
         run: python -m harness_sync private-mask
 
-      # Over the public targets alone, so a failure prints whole. In two halves at once, by a suite name's last letter:
-      # one after the other they took 208 s, as long as a Windows slice.
-      - name: Test the sync tool, both halves at once
+      # The viewer imports `dispatch_board` and `dispatch_run` from beside it. Here that is the rendered root, which the
+      # owner's viewer runs on; `payload-viewer` runs the same suites against the payload, which is ahead of the root
+      # until the next sync, so either can be red where the other is green. The two suites that hold the page to a time
+      # run alone, since a browser beside them slows the page.
+      - name: Test what the viewer's page does in time, alone
+        run: python -m unittest discover -s viewer -t . -p 'test_page_*[gy].py'
+
+      # Over the public targets alone, so a failure prints whole. A line for each processor at once, the longest first.
+      - name: Test the sync tool and the rest of the viewer
         env:
           PRIVATE_TARGETS: '[]'
         shell: python harness_sync/side_by_side.py {0}
         run: |
           python -m unittest discover -s harness_sync/tests -t . -p 'test_*[hty].py'
+          python -m unittest discover -s viewer -t . -p 'test_page_*[!gsy].py'
+          python -m unittest discover -s viewer -t . -p 'test_page_*s.py'
           python -m unittest discover -s harness_sync/tests -t . -p 'test_*[!hty].py'
+          python -m unittest discover -s viewer -t . -p 'test_[!p]*.py'
+          python -m unittest discover -s viewer -t . -p 'test_p[!a]*.py'
+          python -m unittest discover -s viewer -t . -p 'test_par*.py'
 
       # A failure over a private target's config quotes that config, so this public log takes the failed tests' names
       # and nothing else a suite says. They print as unittest spells them, which `main-red`'s recorder reads.
@@ -156,50 +169,6 @@ jobs:
         run: |
           "$RUNNER_TEMP/actionlint" .github/workflows/*.yml
 
-  # The viewer imports `dispatch_board` and `dispatch_run` from beside it. Here that is the rendered root, which the
-  # owner's viewer runs on; `payload-viewer` runs the same suites against the payload, which is ahead of the root until
-  # the next sync, so either can be red where the other is green. The two suites that hold the page to a time run alone,
-  # since a browser beside them slows the page, and the page's others run one after another beside the rest, three of
-  # which open a browser too.
-  sync-tool-viewer:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ inputs.ref }}
-
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.14'
-
-      - name: Test what the viewer's page does in time, alone
-        run: python -m unittest discover -s viewer -t . -p 'test_page_*[gy].py'
-
-      - name: Test the rest of the viewer
-        shell: python harness_sync/side_by_side.py {0}
-        run: |
-          python -m unittest discover -s viewer -t . -p 'test_page_*[!gy].py'
-          python -m unittest discover -s viewer -t . -p 'test_[!p]*.py'
-          python -m unittest discover -s viewer -t . -p 'test_p[!a]*.py'
-          python -m unittest discover -s viewer -t . -p 'test_par*.py'
-
-  # The job id is the required-check context in the `main` ruleset; renaming it makes every pull request wait for a
-  # check that never reports. Green only where every job it needs passed: one skipped or cancelled is no pass. It
-  # runs on a cancelled run too, since a job its condition skips passes a required check.
-  sync-tool:
-    needs: [sync-tool-suites, sync-tool-viewer]
-    if: always()
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - name: Every part passed
-        env:
-          NEEDS: ${{ toJSON(needs) }}
-        run: |
-          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$NEEDS"
-          jq -e 'length > 0 and all(.[]; .result == "success")' <<<"$NEEDS" > /dev/null
-
   # The payload's own suites, run where a target runs them: in a worktree of
   # this commit with the payload applied over it under backend's draft config,
   # from the worktree root (shared-harness spec 5.1, *Tests*). The payload is
@@ -272,7 +241,7 @@ jobs:
         # set their own.
         shell: bash
     steps:
-      # Depth 2 keeps the merge commit's parents, which the decision compares. The ref as `sync-tool-suites`'.
+      # Depth 2 keeps the merge commit's parents, which the decision compares. The ref as `sync-tool`'s.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref }}
@@ -437,7 +406,7 @@ jobs:
           path: ${{ runner.temp }}/harness-proof
           key: ${{ steps.reach.outputs.key }}
 
-  # `sync-tool-viewer`'s suites against the payload, so a payload change that breaks the viewer is red in its own pull
+  # The viewer's suites against the payload, so a payload change that breaks the viewer is red in its own pull
   # request rather than in the next sync's local suites. The tree is made as `payload-suites` makes it.
   payload-viewer:
     runs-on: ubuntu-latest
@@ -469,13 +438,15 @@ jobs:
         working-directory: ${{ runner.temp }}/rendered
         shell: python harness_sync/side_by_side.py {0}
         run: |
-          python -m unittest discover -s viewer -t . -p 'test_page_*[!gy].py'
+          python -m unittest discover -s viewer -t . -p 'test_page_*[!gsy].py'
+          python -m unittest discover -s viewer -t . -p 'test_page_*s.py'
           python -m unittest discover -s viewer -t . -p 'test_[!p]*.py'
           python -m unittest discover -s viewer -t . -p 'test_p[!a]*.py'
           python -m unittest discover -s viewer -t . -p 'test_par*.py'
 
-  # As `sync-tool`, for the context `payload-suites (ubuntu-latest)`. `needs` reads the matrix as one result, as
-  # `payload-windows` below does.
+  # The context `payload-suites (ubuntu-latest)`: green only where every job it needs passed, one skipped or cancelled
+  # being no pass. It runs on a cancelled run too, since a job its condition skips passes a required check. `needs` reads
+  # the matrix as one result, as `payload-windows` below does.
   payload-ubuntu:
     name: payload-suites (ubuntu-latest)
     needs: [payload-suites, payload-viewer]
@@ -530,8 +501,6 @@ jobs:
   # `harness_sync/tests/test_main_red_job.py` holds `needs` to every other job here.
   main-red:
     needs:
-      - sync-tool-suites
-      - sync-tool-viewer
       - sync-tool
       - payload-suites
       - payload-viewer
@@ -623,7 +592,7 @@ jobs:
           WORKFLOW: ci
           EVENT: ${{ github.event_name }}
           ISSUE: ${{ steps.file.outputs.issue }}
-          # This repository's own code: the suites of `sync-tool`'s parts, and the viewer's, which the
+          # This repository's own code: the suites `sync-tool` runs, the viewer's among them, which the
           # `payload-viewer` job runs too.
           CODE_JOBS: sync-tool*
           CODE_TESTS: viewer.*

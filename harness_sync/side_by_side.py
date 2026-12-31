@@ -1,9 +1,11 @@
-"""A workflow step's `shell` that runs the lines of its script at once, as `python harness_sync/side_by_side.py {0}`.
+"""A workflow step's `shell` that runs the lines of its script at once, as `python harness_sync/side_by_side.py {0}`,
+as many as there are processors, in the script's order.
 
 A suite's line stays a plain one, which the tests of which job runs which suite read. Each line's output is printed
-whole when it ends, so two suites' failures never mix. Every line runs to its end, and one that failed fails the step.
+whole when it ends. Every line runs to its end, and one that failed fails the step.
 """
 
+import os
 import shutil
 import subprocess
 import sys
@@ -26,7 +28,7 @@ def main(script: str) -> int:
         print("::error::the step names nothing to run", flush=True)
         return 1
     failed = False
-    with ThreadPoolExecutor(len(lines)) as pool:
+    with ThreadPoolExecutor(min(len(lines), max(2, os.cpu_count() or 1))) as pool:
         for one in as_completed([pool.submit(ran, line) for line in lines]):
             line, status, seconds, said = one.result()
             print(f"$ {line}", flush=True)

@@ -265,7 +265,7 @@ class TheWorkflows(unittest.TestCase):
         self.assertRegex(text, r"(?m)^  workflow_call:\n    inputs:\n      ref:\n")
         # `main-red` runs on a push alone, and checks out the recorder rather than what is tested.
         testing = {name: job.count("uses: actions/checkout@") for name, job in self.ci.items() if name != "main-red"}
-        self.assertLessEqual({"sync-tool-suites", "payload-suites"}, {name for name, count in testing.items() if count})
+        self.assertLessEqual({"sync-tool", "payload-suites"}, {name for name, count in testing.items() if count})
         for name, count in testing.items():
             with self.subTest(job=name):
                 self.assertEqual(count, self.ci[name].count("ref: ${{ inputs.ref }}"))

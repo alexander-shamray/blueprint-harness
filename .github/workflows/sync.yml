@@ -217,7 +217,7 @@ jobs:
           python -E -s -m harness_sync open-pr --payload payload --harness . --target target \
             --commit "$commit" --repo "$TARGET" --run-url "$RUN_URL" "${asked[@]}" "${private[@]}"
 
-      # `sync-tool-suites` judges the `config` in PRIVATE_TARGETS, a copy no workflow may write, so a change in the
+      # `sync-tool` judges the `config` in PRIVATE_TARGETS, a copy no workflow may write, so a change in the
       # target leaves it behind. Here the same suites judge the config the target has, and a copy that is behind is a
       # notice: nobody owes it an edit (README, The private targets). Last, so the sync is already open. A failure
       # quotes the config, so this public log takes the failed tests' names alone, as `ci.yml`'s step does.

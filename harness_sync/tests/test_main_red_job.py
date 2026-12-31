@@ -719,11 +719,11 @@ class TheRecorder(unittest.TestCase):
                 self.assertIn(f"- Recurs:\n\n- `{self.KEY}`: {found} on #1150: filed #1200\n", log)
 
     def test_a_recurring_test_of_this_repositorys_own_code_is_filed_under_code(self) -> None:
-        # `sync-tool`'s parts run this repository's own suites, some by a bare module as the payload's run; the job
+        # `sync-tool` runs this repository's own suites, some by a bare module as the payload's run; the job
         # decides. `payload-viewer` runs the viewer's against the payload, and they are this repository's code too.
         for job, line in (
-            ("sync-tool-suites", "FAIL: test_y (harness_sync.tests.test_render.Render.test_y)"),
-            ("sync-tool-suites", "FAIL: test_y (test_ci_runner.Runner.test_y)"),
+            ("sync-tool", "FAIL: test_y (harness_sync.tests.test_render.Render.test_y)"),
+            ("sync-tool", "FAIL: test_y (test_ci_runner.Runner.test_y)"),
             ("payload-viewer", "FAIL: test_y (viewer.tests.test_page.Page.test_y)")
         ):
             with self.subTest(line=line):
