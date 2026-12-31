@@ -314,6 +314,29 @@ limit_slept 60 || echo "$?"; [ -e "$LIMIT_MARK" ] || echo gone""")
             for line in re.findall(r"^\s*trap '.*' EXIT", texts[name], re.M):
                 self.assertRegex(line, r"""limit_ends "\$(ended|\?)"' EXIT\Z""", name)
 
+    def test_a_call_makes_its_files_without_a_program_under_git_bash_and_leaves_none(self):
+        counted = 'mktemp() { echo made >> "$GH_LIMIT_DIR.made"; command mktemp "$@"; }\n'
+        for call in ("gh_read api x", "gh_write api x"):
+            for code, err in ((0, ""), (1, "gh: Not Found (HTTP 404)\n")):
+                with self.subTest(call=call, code=code):
+                    result = self.shell(
+                        f'{counted}rc=0; {call} || rc=$?; ls /tmp/gh-read.* 2> /dev/null | grep -F "gh-read.$$." '
+                        '|| :; exit "$rc"',
+                        err=err,
+                        code=code)
+                    self.assertEqual((code, "out", err), (result.returncode, result.stdout.strip(), result.stderr))
+        made = Path(f"{self.home.as_posix()}.made")
+        self.assertEqual(os.name != "nt", made.exists())
+
+    def test_a_file_the_shell_cannot_make_is_mktemps(self):
+        # A name already taken, a link's among them, is never written through. macOS's bash 3.2 has no `BASHPID`, and
+        # never takes this branch but here.
+        result = self.shell(
+            'BASHPID=${BASHPID:-$$}; RANDOM=1; at="/tmp/gh-read.$BASHPID.$RANDOM$RANDOM"; '
+            'echo kept > "$at"; RANDOM=1; MSYSTEM=x; OSTYPE=msys; hold_said; '
+            '[ "$held" != "$at" ] && [ -f "$held" ] && cat "$at"; rm -f "$at" "$held"')
+        self.assertEqual((0, "kept"), (result.returncode, result.stdout.strip()), result.stderr)
+
     def test_the_library_is_read_by_a_shell_in_posix_mode(self):
         # hint-bound.sh is sourced into macOS's `sh`, a bash 3.2 there, which stops at a process substitution.
         text = "\n".join(line for line in (SCRIPTS / "gh-read-bound.sh").read_text(encoding="utf-8").splitlines()
