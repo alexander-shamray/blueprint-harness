@@ -44,6 +44,23 @@ class SyncPrConstants(unittest.TestCase):
             self.assertFalse(self.script.is_sync_body(body.replace(pr.FOOTER, "Opened by someone else")), run_url)
             self.assertFalse(self.script.is_sync_body(body + "trailing line\n"), run_url)
 
+    def test_a_decision_recorded_on_a_sync_leaves_it_a_sync(self):
+        decisions = self.script.issue_decisions
+        first, second = "- 2026-12-31: Q: q A: a", "- 2026-12-31 (holds): Q: r A: b"
+        written = pr.pr_body(COMMIT, ["docs/a.md"], [], RUN_URL)
+        head, footer = written.rstrip("\n").rsplit("\n", 1)
+        above = f"{head}## Owner decisions\n\n- 2026-12-30: Q: p A: c\n\n{footer}\n"
+        for shape, body in (
+            ("as written", written),
+            ("section above the footer", above),
+            ("CRLF", written.replace("\n", "\r\n"))
+        ):
+            for line in (first, second):
+                body = decisions.append_decision(body, line)
+                with self.subTest(shape=shape, line=line):
+                    self.assertTrue(self.script.is_sync_body(body), body)
+                    self.assertEqual(line, decisions.entries(body)[-1])
+
     def test_the_payload_lists_the_branch_copies_py_opens(self):
         self.assertEqual(copies.BRANCH, self.script.COPIES_HEAD.pattern)
         self.assertTrue((SCRIPTS.parents[2] / ".claude/scripts" / self.script.COPIES_LANDER).is_file())
