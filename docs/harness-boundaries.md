@@ -4598,14 +4598,15 @@ request waits for, and `shard-harness-suite.py` with no argument runs
 everything here.
 
 **The seconds are measured, in `suite-seconds.json` beside the runner**: what
-each class took on Windows, macOS and Linux in the last green push run to
-`blueprint-harness`'s `main` that timed the whole suite there. It is committed
+each class took on Windows, macOS and Linux, the median of the last five green
+push runs to `blueprint-harness`'s `main` that timed the whole suite there,
+since one hosted machine is slower than another. It is committed
 rather than fetched when a run starts, since every slice cuts the suite on its
 own and all must read the same numbers, and since a leg's proof, below, has to
 move with them. `py -3.14 -m harness_sync suite-seconds --write` there renews
 it whole. Its `suite-seconds.yml` looks each week whether a system's longest
-slice costs at least 1.3 times an even cut's, which is more than one hosted
-machine differs from another, or an even cut would still leave a slice over
+slice costs at least 1.3 times an even cut's, in medians that one slow hosted
+machine does not move, or an even cut would still leave a slice over
 four minutes, and then files one issue, which
 `/dispatch` lands: a pull request the workflow opened with its own token would
 start no required check. A file that cannot be read orders nothing, and says
@@ -4625,11 +4626,13 @@ sees only its own part run, so the claim that the parts are the suite is
 checked on every host before anything runs: each test in exactly one part,
 or the run refuses. A part left empty, with N above the suite's unit count,
 refuses too, rather than reporting a pass over nothing, and `--slice` takes
-no `--selective` beside it. `test_harness_shards.py` holds the union of what
+no `--selective` beside it. `--slice i-j/N` runs slices i to j as one part, for
+legs of unlike length, as where a system's job limit leaves one of two runs'
+legs waiting: it waits less behind a short one. `test_harness_shards.py` holds the union of what
 the N parts hand their workers to discovery, and a workflow that splits a leg
-lists the slices 1 to N of one N, which `blueprint-harness` holds its own CI
+names each of the slices 1 to N of one N once, which `blueprint-harness` holds its own CI
 to by a test of the workflow. A part's line in the timings
-records its mode as `slice i/N`, apart from a whole run's.
+records its mode as `slice i/N`, or `slice i-j/N`, apart from a whole run's.
 
 **Each run leaves one line of how long it took.** `harness_timings.py` appends
 it to `%LOCALAPPDATA%/blueprint-harness/timings.jsonl`, or

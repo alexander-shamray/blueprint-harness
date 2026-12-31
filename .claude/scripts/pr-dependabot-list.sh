@@ -98,6 +98,7 @@ if [ -n "$full" ]; then
 fi
 
 # A head's rollup holds a fork's runs at the same commit too, so each head's runs are read for the ones to leave out.
+# One with no check has none, and is passed over here, before a process is started for it.
 : > "$by_head"
 while IFS= read -r one; do
   [ -n "$one" ] || continue
@@ -106,8 +107,8 @@ while IFS= read -r one; do
     { echo "a head in the listing of open pull requests did not arrive as a commit" >&2; exit 3; }
   foreign_runs "$repo" "$head" "$(printf '%s\n' "$one" | jq -c .rollup)" >> "$by_head" ||
     { echo "cannot read the checks of $head" >&2; exit 3; }
-done < <(printf '%s\n' "$rows" | jq -c '.[] | select(type == "object") | {head: .headRefOid, rollup: .statusCheckRollup}' \
-           2> /dev/null)
+done < <(printf '%s\n' "$rows" | jq -c '.[] | select(type == "object" and .statusCheckRollup != null
+           and .statusCheckRollup != []) | {head: .headRefOid, rollup: .statusCheckRollup}' 2> /dev/null)
 
 # A finished job GitHub leaves unfinished is settled from its head's jobs, as pr-checks.sh settles it, or a green bump
 # would wait for a night that never sees it settle; a head with none costs no read.
