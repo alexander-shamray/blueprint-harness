@@ -123,8 +123,9 @@ _TOGETHER = {
 # What the plan reads: the two tables above and the target's own, whose names `test_harness_shards.py` resolves.
 SERIAL, TOGETHER = pinned(_SERIAL, _TOGETHER, local_pins())
 
-# The seconds each class took on each system in `blueprint-harness`'s last green run there, by `sys.platform`. Its own
-# `python -m harness_sync suite-seconds --write` renews the file whole, which is never edited by hand.
+# The seconds each class took on each system, by `sys.platform`: the median over the last green runs of
+# `blueprint-harness`'s `main` there. Its own `python -m harness_sync suite-seconds --write` renews the file whole,
+# which is never edited by hand.
 SECONDS = HERE.with_name("suite-seconds.json")
 
 
