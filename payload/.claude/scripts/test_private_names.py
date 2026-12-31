@@ -14,7 +14,14 @@ import textwrap
 import unittest
 from pathlib import Path
 
-from review_helpers import BASH, SCRIPTS, issue_helpers, setUpModule  # noqa: F401  setUpModule is the shared harness's
+from review_helpers import (  # noqa: F401  setUpModule is the shared harness's
+    BASH,
+    SCRIPTS,
+    copy_template,
+    fixture_template,
+    issue_helpers,
+    setUpModule,
+)
 
 import private_names
 
@@ -261,40 +268,56 @@ class PublicRepositoryTakesNoPrivateName(unittest.TestCase):
         self.refused(result, "secret-shop")
 
 
+def git_in(root, *args):
+    return subprocess.run(
+        ["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", *args],
+        check=True,
+        capture_output=True,
+        text=True,
+        encoding="utf-8").stdout.strip()
+
+
 class EveryWriterRefusesTheName(unittest.TestCase):
     """Each other text a session publishes, over a public, a private and an unreadable destination."""
 
-    def setUp(self):
-        held = tempfile.TemporaryDirectory()
-        self.addCleanup(held.cleanup)
-        self.root = Path(held.name) / "checkout"
-        self.scripts = self.root / ".claude" / "scripts"
-        self.scripts.mkdir(parents=True)
+    @staticmethod
+    def build(held):
+        """The checkout and its remote, the same for every case, so made once for the class and copied."""
+        root = held / "checkout"
+        scripts = root / ".claude" / "scripts"
+        scripts.mkdir(parents=True)
         for path in SCRIPTS.iterdir():
             if path.is_file() and not path.name.startswith("test_"):
-                shutil.copy2(path, self.scripts)
+                shutil.copy2(path, scripts)
         for gate in ("closure-gate", "commit-gate"):
-            shutil.copytree(PAYLOAD / ".github" / gate, self.root / ".github" / gate)
+            shutil.copytree(PAYLOAD / ".github" / gate, root / ".github" / gate)
         for rel, repo in ((".harness/config.json", PUBLIC_REPO), ("targets/secret-shop.config.json", PRIVATE_REPO)):
-            (self.root / rel).parent.mkdir(exist_ok=True)
-            (self.root / rel).write_text(json.dumps({"repo": repo}), encoding="utf-8")
-        (self.root / ".gitignore").write_text(
+            (root / rel).parent.mkdir(exist_ok=True)
+            (root / rel).write_text(json.dumps({"repo": repo}), encoding="utf-8")
+        (root / ".gitignore").write_text(
             "artifacts/\n/.claude/\n/.github/\n/.harness/\n/targets/\n",
             encoding="utf-8")
-        self.git("init", "-q", "-b", "fix/x")
-        self.git("add", ".gitignore")
-        self.commit("chore: base")
-        self.remote = Path(held.name) / "remote.git"
-        self.git("init", "-q", "--bare", str(self.remote))
-        self.git("remote", "add", "origin", self.remote.as_posix())
-        self.git("push", "-q", "origin", "HEAD:refs/heads/main")
-        self.git("fetch", "-q", "origin")
-        run = self.root / "artifacts" / "dispatch" / RUN
+        remote = (held / "remote.git").as_posix()
+        for args in (
+            ("init", "-q", "-b", "fix/x"),
+            ("add", ".gitignore"),
+            ("commit", "-q", "-m", "chore: base"),
+            ("init", "-q", "--bare", remote),
+            ("remote", "add", "origin", remote),
+            ("push", "-q", "origin", "HEAD:refs/heads/main"),
+            ("fetch", "-q", "origin")
+        ):
+            git_in(root, *args)
+        run = root / "artifacts" / "dispatch" / RUN
         run.mkdir(parents=True)
         (run / "state.json").write_text("{}", encoding="utf-8")
-        (self.root / "artifacts" / "pr").mkdir()
-        self.bin = Path(held.name) / "bin"
-        self.bin.mkdir()
+        (root / "artifacts" / "pr").mkdir()
+        (held / "bin").mkdir()
+
+    def setUp(self):
+        held = Path(copy_template(self, fixture_template(self.build, key="writers")))
+        self.root, self.bin = held / "checkout", held / "bin"
+        self.scripts = self.root / ".claude" / "scripts"
         self.at(PUBLIC_REPO)
 
     def at(self, repo, unread=False):
@@ -319,22 +342,7 @@ class EveryWriterRefusesTheName(unittest.TestCase):
             (self.bin / "gh.cmd").write_text(f'@"{BASH}" "%~dp0gh" %*\r\n', encoding="ascii")
 
     def git(self, *args):
-        return subprocess.run(
-            [
-                "git",
-                "-C",
-                str(self.root),
-                "-c",
-                "user.name=t",
-                "-c",
-                "user.email=t@t",
-                "-c",
-                "commit.gpgsign=false",
-                *args],
-            check=True,
-            capture_output=True,
-            text=True,
-            encoding="utf-8").stdout.strip()
+        return git_in(self.root, *args)
 
     def commit(self, message):
         self.git("commit", "-q", "--allow-empty", "-m", message)
@@ -411,7 +419,9 @@ class EveryWriterRefusesTheName(unittest.TestCase):
         self.judged(9, reword, publishes=False)
 
     def test_a_reruns_comment_is_left_out_and_the_rerun_stands(self):
-        red = json.dumps([{"url": "u", "jobs": [{"name": "seen in secret-shop", "conclusion": "failure", "step": "s"}]}])
+        red = json.dumps([{
+            "url": "u",
+            "jobs": [{"name": "seen in secret-shop", "conclusion": "failure", "step": "s"}]}])
         env = dict(os.environ, PATH=str(self.bin) + os.pathsep + os.environ["PATH"], HERE=self.scripts.as_posix())
         for repo, posted in ((PUBLIC_REPO, False), (PRIVATE_REPO, True)):
             with self.subTest(repo=repo):
