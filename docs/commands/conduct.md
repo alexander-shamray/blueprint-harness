@@ -1345,7 +1345,8 @@ it leaves the rows until something changes.
 
 A night hands back a pull request whose check is red. `/ship` reruns only a head
 whose every red ended at a step that tests nothing of the change, by GitHub's
-record of the steps (`docs/commands/ship.md`, *Step 6: the runner*); a session
+record of the steps, or was the head's first cut at its time limit
+(`docs/commands/ship.md`, *Step 6: the runner*); a session
 that may rerun any other of its own checks can hide a red with it. On
 2026-12-23 one stood an hour for two failures that had nothing to do with it, a
 database container that crashed as the tests started and a TLS timeout, though
