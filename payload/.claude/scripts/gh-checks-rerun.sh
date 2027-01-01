@@ -134,7 +134,7 @@ cuts_why() {
       esac
     done < <(printf '%s\n' "$earlier")
   done < <(printf '%s\n' "$2" | jq -c "$ACTIONS_KNOWN"'.[]
-             | select(if .kept then .attempt > 1 else (.state | passing | not) end)' | tr -d '\r')
+             | select(.attempt > 1 or ((.kept or (.state | passing)) | not))' | tr -d '\r')
 }
 
 # `red_of <repo> <pr> <oid> <runs> <checks>`: the red runs of the head that are over, as `[{id, name, url, state, jobs}]`, every job of
