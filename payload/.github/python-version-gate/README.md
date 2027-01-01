@@ -48,7 +48,9 @@ the new one from the start, but for those rules.
 
 - History is not read: decision records, changelogs and what lies under
   `docs/superpowers/` or an `archive/` directory say what was true when they
-  were written.
+  were written. So do a dated baseline, `baseline-<year>-<month>.md`, with its
+  commands as they ran, and reviews recorded in a `reviews.json`, which quote
+  the files of their day.
 - A suite's own literals, in a `test_*.py`, are not read: some name another
   version on purpose.
 - Prose is not judged: "Python 3.12 or newer" is the floor the hooks accept,

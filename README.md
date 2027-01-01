@@ -1379,8 +1379,8 @@ Use `py -3.14`, not `python`: CI pins the version
 `payload/.harness/python-version` names, and a local default may be newer.
 `harness_sync/tests/test_python_version.py` runs the payload's Python version
 gate over this repository, so a file that names another version is red. It
-leaves out the rendered files, which are a sync behind, and two records of the
-past, `IMPORT.md` and `docs/baseline-2026-11.md`.
+leaves out the rendered files, which are a sync behind, and `IMPORT.md`, a
+record of the past.
 
 The game day, `py -3.14 -m harness_sync.game_day`, applies the payload to a
 scratch target and causes, for real, each condition a guard or gate claims to

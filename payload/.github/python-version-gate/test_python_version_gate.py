@@ -115,6 +115,9 @@ class GateTests(unittest.TestCase):
             ("docs/superpowers/plans/a.md", "py -3.11\n"),
             ("docs/architecture/adr/0001-a.md", "py -3.11\n"),
             ("CHANGELOG.md", "py -3.11\n"),
+            ("docs/baseline-2026-11.md", "py -3.11\n"),
+            ("docs/baseline-2026-11-02.md", "py -3.11\n"),
+            ("tools/sets/reviews.json", '[{"text": "the documented setup (`py -3.11`)"}]\n'),
             ("blob.bin", "\0 py -3.11\n"),
         ):
             with self.subTest(path=path):
@@ -128,6 +131,12 @@ class GateTests(unittest.TestCase):
         for path, text in ((".github/workflows/changelog.yml", STEP + "'3.11'\n"), ("tools/changelog.sh", "py -3.11\n")):
             with self.subTest(path=path):
                 line, = self.refused(path, text)
+                self.assertIn("names 3.11", line)
+
+    def test_a_file_named_much_as_a_record_is_read(self) -> None:
+        for path in ("docs/baseline.md", "tools/baseline-2026-11.py", "tools/reviews.py", "tools/sets/old-reviews.json"):
+            with self.subTest(path=path):
+                line, = self.refused(path, "py -3.11\n")
                 self.assertIn("names 3.11", line)
 
     def test_an_ignored_file_is_not_read_and_an_untracked_one_is(self) -> None:
