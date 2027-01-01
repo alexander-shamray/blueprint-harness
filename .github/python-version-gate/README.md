@@ -22,9 +22,6 @@ Every text file git tracks or would add, for a version named in one of these:
   Python, so a comment line of it says which, as `# Locked for Python 3.14.`;
   a set with no such line is refused.
 
-While `.harness/python-version-before` is there, the version it names is
-passed as well (*Moving the version*).
-
 A tree in which it finds no version at all fails, so a gate that read nothing
 never reports a clean run.
 
@@ -33,22 +30,21 @@ never reports a clean run.
 `.harness/python-version` and the managed files reach a target by a sync, and
 the target's own workflows, scripts and documents still name the old version
 on that day. A gate that refused them would keep every sync out, and one held
-to the old version refuses the target's files moved first. So the sync that
-brings the new version brings `.harness/python-version-before`, one line with
-the old one, and while it is there the gate passes both and says how many
-places still name the old. `--strict` refuses those too, a line each, which is
-the list to work from. The managed settings keep their `ask` rules for a
-hand-back script under the old version for as long as the file is there, so a
-target is done when the list holds those rules alone. Once every target is, the
-file and the rules are deleted in the payload, the next sync takes both from
-each target, and one version is passed again. `blueprint-harness` is held to
-the new one from the start, but for those rules.
+to the old version refuses the target's files moved first. So a move needs
+both versions passed for as long as it lasts, and the gate alone passes one.
+The move to 3.14 had that in a second file naming the version being left, with
+`ask` rules in the managed settings for a hand-back script under it
+(blueprint-harness#1766), and lost it once every target's own files had
+followed (blueprint-harness#1498). The next move brings the same and takes it
+away again.
 
 ## What it does not claim
 
 - History is not read: decision records, changelogs and what lies under
   `docs/superpowers/` or an `archive/` directory say what was true when they
-  were written.
+  were written. So do a dated baseline, `baseline-<year>-<month>.md`, with its
+  commands as they ran, and reviews recorded in a `reviews.json`, which quote
+  the files of their day.
 - A suite's own literals, in a `test_*.py`, are not read: some name another
   version on purpose.
 - Prose is not judged: "Python 3.12 or newer" is the floor the hooks accept,
