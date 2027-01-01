@@ -1,6 +1,32 @@
 {
   "repo": "alexander-shamray/guidance-assistant",
   "task_list": ".todo/guidance-assistant.md",
+  "shared_documents": [
+    "docs/adr/README.md"
+  ],
+  "local_suites": {
+    "ci": {
+      "harness (ubuntu-latest)": [
+        ".claude/scripts/test_*.py"
+      ]
+    }
+  },
+  "runner_steps": [
+    "Run actions/checkout@*",
+    "Run actions/setup-python@*",
+    "Run actions/setup-dotnet@*",
+    "Run actions/upload-artifact@*",
+    "Run actions/download-artifact@*",
+    "Run github/codeql-action/init@*",
+    "Run github/codeql-action/upload-sarif@*",
+    "Post Run *",
+    "Fetch the harness payload",
+    "Install actionlint",
+    "Install jq on Windows",
+    "Install jq on macOS",
+    "Mark every gate pending on the head",
+    "Post each gate's verdict on the head"
+  ],
   "settings": {
     "env": {},
     "allow": [],
