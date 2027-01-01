@@ -1385,7 +1385,9 @@ quotes, or `needs main: <commit> … changed <workflow>`, where `main` has since
 changed a workflow file the run came from. A rerun runs the old one, so `rerun`
 refuses there, and an answer to go on has the night launch the group red, whose
 session takes `main` in (`docs/commands/dispatch.md`, *An answered stop goes on
-red*). A job that ended at a step of its own is a night's, as with a log.
+red*). A job that ended at a step of its own is a night's, as with a log, but
+for the head's first cut at its time limit: `rerun: <job> cut off at its time
+limit in …` (#1881). The second is a night's.
 
 **A job its runner abandoned is read so too.** `gh` ends on `log not found`
 there as well, and no step of it failed, but its last has no end: `rerun: <job>
