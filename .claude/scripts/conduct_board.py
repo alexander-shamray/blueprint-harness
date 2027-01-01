@@ -122,6 +122,8 @@ STEP_ID = re.compile(r"s[1-9][0-9]{0,3}")
 QUESTION_ID = re.compile(r"Q[1-9][0-9]{0,3}")
 NAMED_QUESTION = re.compile(rf"\b{QUESTION_ID.pattern}\b")
 QUESTION_KINDS = ("answer", "merge", "script")
+# What ends an open merge question with nobody's answer, by the state GitHub gives its pull request.
+PR_ENDED = {"CLOSED": "was closed without a merge", "MERGED": "is merged already"}
 # Who gave an answer the session records, and how one the session gave itself opens on its issue, where a reader would
 # take it for the owner's: a sentence of its own, as the words of an answer are read by the sentence.
 ANSWERERS = ("owner", "conductor", "viewer")
@@ -1648,8 +1650,9 @@ def still_asked(questions, read, agreed=None):
     came = {(name, issue["number"]): issue["day"] for name, found in read.items() for issue in found["issues"]
             if issue["class"] == "paused" and "" < (issue.get("day") or "") <= today}
     came.update({key: max(day, came.get(key, "")) for key, day in (agreed or {}).items() if day <= today})
-    return {key for asked in questions.values() if (key := (asked["repo"], asked["issue"])) not in came
-            or not asked["answered"] or moment(asked["answered"]).date().isoformat() >= came[key]}
+    return {key for asked in questions.values() if not asked.get("withdrawn") and (
+        (key := (asked["repo"], asked["issue"])) not in came
+        or not asked["answered"] or moment(asked["answered"]).date().isoformat() >= came[key])}
 
 
 def read_repo(repo, today):
@@ -2507,7 +2510,8 @@ def _newer(ref, step, earlier, known):
         return named["status"] != "done" or _brought(known, named, night.get("launched"))
     if QUESTION_ID.fullmatch(ref):
         asked = known.questions.get(ref)
-        if asked is None:
+        # A withdrawn one is nobody's word, so it brings no night anything.
+        if asked is None or asked.get("withdrawn"):
             return False
         if asked["answered"] is None:
             return ref in step["blocked_by"] and ref not in earlier["blocked_by"]
@@ -2662,7 +2666,7 @@ def owners_word(directory, name, steps, questions):
     said = [record["at"] for record in additions(directory)
             if (record["repo"], record["by"]) == (name, "the owner") and not record["dropped"]]
     said += [asked.get("approved") or asked["answered"] for qid, asked in questions.items()
-             if asked["answered"] and asked["answer"] != "no" and not asked.get("holds")
+             if asked["answered"] and asked["answer"] != "no" and not (asked.get("holds") or asked.get("withdrawn"))
              and asked.get("by") not in ("automerge", "conductor") and (asked["repo"] == name or qid in named)]
     return max(filter(moment, said), key=moment, default=None)
 
@@ -2941,6 +2945,13 @@ def _ids(steps, status=None):
 
 def _open(questions):
     return [qid for qid, asked in questions.items() if asked["answered"] is None]
+
+
+def _over(qid, asked):
+    """Why the question takes no answer any more, or None."""
+    if asked.get("withdrawn"):
+        return f"{qid} was withdrawn: {asked['withdrawn']}"
+    return f"{qid} was answered before" if asked["answered"] is not None else None
 
 
 def night_run(repo, entry):
@@ -4170,9 +4181,9 @@ def wake(directory):
     no read that fails keeps them back, since no later wake prints them again: it is said as `not read: …`."""
     limited = None if stopped(directory) else gh_limit.held()
     told = [] if stopped(directory) else note_limit(directory, limited)
-    # First, so a merge answered now is not asked, and its night is among those that start. A merge's reads are the only
-    # ones made on what is left of GitHub's limit.
-    merges = [] if gh_limit.met() else automerge_again(directory)
+    # First, so a merge answered or withdrawn now is not asked, and its night is among those that start. A merge's reads
+    # are the only ones made on what is left of GitHub's limit.
+    merges = [] if gh_limit.met() else withdraw_merges(directory) + automerge_again(directory)
     if not stopped(directory):
         ask_stood(directory)
     read, held_up = None if stopped(directory) else reading(directory), None
@@ -4487,7 +4498,8 @@ def owner_lines(directory, steps, entries, theirs=()):
     session, with why, whatever question was asked before it. One whose checks run again has its answer while they do,
     so it is `rerun <repo>#<n>`, and nothing is to be asked, answered or woken for."""
     marked = marked_now(directory, steps)
-    named = {(asked["repo"], asked["issue"]) for asked in load(directory, "questions.json").values()}
+    named = {(asked["repo"], asked["issue"]) for asked in load(directory, "questions.json").values()
+             if not asked.get("withdrawn")}
     held = {key: why for key, why in held_rests(directory, steps, entries, marked).items() if key not in named}
     approved = standing_approvals(directory, steps, entries)
     shown = {f"{name}#{number}" for name, number in (*held, *approved)}
@@ -4518,7 +4530,8 @@ def unread_answers(directory, steps):
     for asked in load(directory, "questions.json").values():
         nights = [entries.get(step["id"], {}).get("launched") for step in steps
                   if (step["kind"], step["repo"]) == ("run", asked["repo"])]
-        told = asked["issue"] and asked["answer"] != "no" and not asked.get("holds") and asked["answered"]
+        told = asked["issue"] and asked["answer"] != "no" and not (
+            asked.get("holds") or asked.get("withdrawn")) and asked["answered"]
         if told and all(later(told, at) for at in nights if at):
             found.add(f"{asked['repo']}#{asked['issue']}")
     return found
@@ -4559,7 +4572,8 @@ def inbox(directory):
             continue
         # A question is answered once, and an issue may wait again after an answer.
         about = [questions[key]] if key in questions else [
-            asked for asked in questions.values() if f"{asked['repo']}#{asked['issue']}" == key]
+            asked for asked in questions.values() if f"{asked['repo']}#{asked['issue']}" == key
+            and not asked.get("withdrawn")]
         given = [asked for asked in about if asked["answered"] and (key in questions or later(
             asked["answered"],
             sent["at"]))]
@@ -5300,8 +5314,8 @@ def answer(directory, qid, text, unblock=None, close=False, by=None, holds=False
     asked = load(directory, "questions.json").get(qid)
     if asked is None:
         raise Refusal(f"{qid} is no question of this run")
-    if asked["answered"] is not None:
-        raise Refusal(f"{qid} was answered before")
+    if _over(qid, asked):
+        raise Refusal(_over(qid, asked))
     text = _part("answer", f"{CONDUCTORS if by == 'conductor' else ''}{text}")
     if asked["kind"] != "answer":
         if by == "conductor":
@@ -6052,6 +6066,8 @@ def asked_by(args):
     asked = load(directory, "questions.json").get(qid)
     if asked is None or asked["kind"] != kind:
         raise Refusal(f"{qid} is no {kind} question of the open run; `question add --kind {kind}` puts one there")
+    if asked.get("withdrawn"):
+        raise Refusal(_over(qid, asked))
     about = [f"{asked['repo']}#{asked['issue']}"] if asked["issue"] else []
     about += [f"PR #{asked['pr']}"] if kind == "merge" else [asked["script"]]
     about += [f"publishes in public {', '.join(asked['public'])}"] if asked.get("public") else []
@@ -6297,6 +6313,8 @@ def _approved(directory, qid, kind):
         raise Refusal(f"{qid} is no question of this run")
     if asked["kind"] != kind:
         raise Refusal(f"{qid} is not a {kind} question")
+    if asked.get("withdrawn"):
+        raise Refusal(_over(qid, asked))
     if asked["answer"] is None:
         answer(directory, qid, "yes", by="prompt")
         return load(directory, "questions.json")[qid]
@@ -6438,15 +6456,53 @@ def apply(directory, qid):
     return verdict
 
 
+def _pr_state(repo, pr):
+    """`OPEN`, `CLOSED` or `MERGED`, as GitHub gives it."""
+    try:
+        return str(json.loads(helper(repo.path, "pr-state.sh", str(pr)))["state"])
+    except (ValueError, LookupError, TypeError):
+        raise Refusal(f"pr-state.sh {pr} did not print a pull request") from None
+
+
+def withdraw_merges(directory):
+    """End each open merge question whose pull request is closed or merged, as withdrawn with its reason and as nobody's
+    answer; a line for each. One GitHub does not answer for stays as it is."""
+    if stopped(directory):
+        return []
+    questions = load(directory, "questions.json")
+    merges = [qid for qid in _by_number(_open(questions)) if questions[qid]["kind"] == "merge"]
+
+    def ended(qid):
+        with contextlib.suppress(Refusal, OSError):
+            asked = questions[qid]
+            return PR_ENDED.get(_pr_state(reached(directory, asked["repo"], left=True), asked["pr"]))
+    with ThreadPoolExecutor(TEXTS) as pool:
+        found = [(qid, how) for qid, how in zip(merges, pool.map(ended, merges)) if how]
+    lines = []
+    for qid, how in found:
+        asked = questions[qid]
+        about, why = f"{qid} on {asked['repo']}#{asked['issue']}", f"PR #{asked['pr']} {how}"
+        # A label left on would approve the next pull request of the issue, which nobody was asked about.
+        left = asked.get("labelled") and _take_label(directory, qid, asked)
+        if left:
+            lines.append(f"not withdrawn {about}: {why}, but {left}")
+            continue
+        with state_lock(directory):
+            kept = load(directory, "questions.json")
+            if kept[qid]["answered"] is not None:
+                continue
+            kept[qid].update(answer="withdrawn", answered=stamp(), withdrawn=why)
+            save(directory, "questions.json", kept)
+        lines.append(f"withdrawn {about}: {why}")
+    return lines
+
+
 def approve_merge(directory, qid):
     """Label the issue of the open, green pull request `qid` approved; the night that is to see the label."""
     asked = _approved(directory, qid, "merge")
     repo, pr = reached(directory, asked["repo"]), str(asked["pr"])
     if asked.get("night") is None:
-        try:
-            state = json.loads(helper(repo.path, "pr-state.sh", pr))["state"]
-        except (ValueError, LookupError, TypeError):
-            raise Refusal(f"pr-state.sh {pr} did not print a pull request") from None
+        state = _pr_state(repo, pr)
         if state != "OPEN":
             raise Refusal(f"PR #{pr} is {state}, not open")
         code, out, err = _child([git_bash(), ".claude/scripts/pr-checks.sh", pr], repo.path)
@@ -6930,8 +6986,9 @@ def report(directory):
             "conductor": ", by the conductor itself",
             "viewer": ", in the run viewer"}.get(asked.get("by"), "")
         off = f"Not answered, put off by the owner until {asked['until']}." if put_off(asked) else "Not answered."
-        lines.append(f"- {qid}{about}: {asked['text']} " + (f"Answer: {asked['answer']}{by}" if asked["answered"]
-                                                             else off))
+        lines.append(f"- {qid}{about}: {asked['text']} " + (
+            f"Withdrawn: {asked['withdrawn']}." if asked.get("withdrawn")
+            else f"Answer: {asked['answer']}{by}" if asked["answered"] else off))
     if not questions:
         lines.append("- none")
     scripts = [script_line(qid, asked) for qid, asked in questions.items() if asked["kind"] == "script"]
