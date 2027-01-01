@@ -977,13 +977,15 @@ RUNNER = r"""
 PARTS = {
     "controls": ('name => /^kept: (?!filter|#look|#hits)/.test(name)', 30),
     "looks": ('name => /^kept: #(look|hits)/.test(name)', 6),
-    "search": ('name => name.startsWith("search: ")', 6),
+    "search": ('name => /^search: (?!a key is answered within)/.test(name)', 5),
     "rules": ('name => !/^(kept|search|owner|head|theme|row): /.test(name)', 30),
     "theme": ('name => name.startsWith("theme: ")', 9),
     "rows": ('name => name.startsWith("row: ")', 3),
     "owner": ('name => /^(owner|head): /.test(name)', 5),
     "filters": ('name => /^kept: filter .$/.test(name)', 10),
     "more filters": ('name => /^kept: filter ..$/.test(name)', 8)}
+# The case that holds the page to a time works before the rest, since a browser beside it slows the page.
+TIMED = {"search in time": ('name => name.startsWith("search: a key is answered within")', 1)}
 
 
 def browse(only):
@@ -1047,14 +1049,15 @@ def browse(only):
 class MemoryTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        cls.found = {part: browse(only) for part, (only, _) in TIMED.items()}
         with ThreadPoolExecutor(AT_ONCE) as pool:
-            cls.found = dict(zip(PARTS, pool.map(browse, [only for only, _ in PARTS.values()])))
+            cls.found |= zip(PARTS, pool.map(browse, [only for only, _ in PARTS.values()]))
 
     def hold(self, part):
         for name, wrong in self.found[part].items():
             with self.subTest(name):
                 self.assertEqual("", wrong)
-        self.assertGreaterEqual(len(self.found[part]), PARTS[part][1])
+        self.assertGreaterEqual(len(self.found[part]), {**TIMED, **PARTS}[part][1])
 
     def test_each_control_is_as_it_was_after_a_reload_and_after_the_other_page(self):
         self.hold("controls")
@@ -1070,6 +1073,7 @@ class MemoryTests(unittest.TestCase):
         self.hold("rows")
 
     def test_the_two_searches_at_work(self):
+        self.hold("search in time")
         self.hold("search")
 
     def test_what_waits_for_the_owner_is_a_line_that_opens_and_the_heads_line_up(self):

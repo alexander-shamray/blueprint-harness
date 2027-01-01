@@ -1295,7 +1295,8 @@ A part with no suite of its name is held by others: `read_resources.py` by
 `record.js` and `start.js`, which every page draws with, by the whole.
 
 `test_page_memory.py` runs the page in a headless Chrome or Edge,
-four at once and in about two minutes, and is skipped where a machine outside
+four at once and in about two minutes, after the one case that holds the search to
+a time, which works alone, and is skipped where a machine outside
 CI has none. It names every control of the page as kept, in `KEPT` and
 `FILTERS`, or as not kept, in `PASSED`, and fails for one that none of them
 names. `test_page_long.py` works a journal of 60 MB in a browser the same way,
