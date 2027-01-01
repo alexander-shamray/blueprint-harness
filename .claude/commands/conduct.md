@@ -141,8 +141,7 @@ both of `conduct_checks.py`'s can take minutes: give each `timeout` 600000.
    | `plan: <what>` | Rewrite the plan, or ask the owner |
    | `news: <issues> waits on the owner` | `news`, as step 5 reads it |
    | `red <repo>#<n>: …` | Only its repair starts: with no night there, plan one first; tell Telegram once. `green again`: `unasked` alone |
-   | `Q<k> answered yes by automerge: …`, `Q<k>, asked: …` | A merge GitHub had not answered for, tried again: the first asks nothing; a question sent, tell Telegram it is closed; the second stays the owner's |
-   | `withdrawn Q<k> on <repo>#<n>: …`, `not withdrawn …` | Its pull request closed or merged, so nothing is asked: a question sent, tell Telegram; the second, tell Telegram of the label |
+   | `Q<k> answered yes by automerge: …`, `withdrawn Q<k> …`, `Q<k>, asked: …`, `not withdrawn …` | The first two ask nothing; if sent, tell Telegram it closed; the third is the owner's; the last, tell Telegram |
    | `not read: <what>: <why>`, `not written: …` | Do the other lines, then `wake` once more; said again, tell Telegram |
    | `held <repo>#<n>: <why>` | A night held the rest at its part limit: `question add` it at once, or, where the issue's last comment says the rest waits on nothing, add it and `question answer` it yourself, named in step 6's summary |
    | `loops <repo>#<n>: …` | Yours: read its checks, as step 5 says |
