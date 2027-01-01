@@ -1,5 +1,5 @@
 {
-  "harness_commit": "f1e58a6a3f1b619b198adfd2eef4a938e729d035",
+  "harness_commit": "b172159e1c68a7083be933eab40d47a4e07ad431",
   "files": {
     ".claude/agents/branch-reviewer.md": "34e95769be8ef8585f15763518ef057fb76904eb7bb812ff603f6fd9d99d7ed5",
     ".claude/agents/bug-auditor.md": "6219201313c10252798ff249570298f4de6ad6a66690f3dc40510fd76859b4d7",
@@ -226,7 +226,7 @@
     ".claude/scripts/test_team_board.py": "d9f6f43dd8eff8d6390cc215cfb193fe30b20f5e290c7047db1555bb1911d6f7",
     ".claude/scripts/test_watch_session.py": "8f936f36fd6d6709e2f3a32852a353e36e7e261fd4bf95c109655703b712b452",
     ".claude/scripts/watch_session.py": "eb159c410bb11cc0ee94ef07f49bc68b3552d277de32f8d2cf81d742075b9fbf",
-    ".claude/settings.json": "f622d35501f9bc9d181b6a919164e13bf01ab6e812510237564a875ca247cfc4",
+    ".claude/settings.json": "33da53e0097d97c8cb2410a0d475d177bba6b51f1efb74e164bccb0deb60aad2",
     ".claude/skills/codebase-index/SKILL.md": "49942316bca24673c0789fa4afeec9af40872ba6aa1cfc85aa6c764e87a018d5",
     ".claude/skills/codebase-index/examples/hooks/settings.json": "f1e80e21d753da3b5ae61a9bbb854564bb29a67cba9f74f89f65577a3dc5b2a7",
     ".claude/skills/codebase-index/references/commands.md": "ee249e1bcbdde4e2e47c841b36e710c3a27da70dbd8a5df505912ef7dc8a34c5",
@@ -266,9 +266,9 @@
     ".github/plan-size-gate/README.md": "18fbddde7348ee71c50ca6917d6037ef0a0378db485bfe2002d93374b924a86b",
     ".github/plan-size-gate/plan_size_gate.py": "630d3331ca108cba70aaabbde9c17504d2fbcb231215b6f1cfad67a28da9b977",
     ".github/plan-size-gate/test_plan_size_gate.py": "f7dff88101b6cce0a0effa682732ed745df3c5829a9d6c762de85e49b10cd29c",
-    ".github/python-version-gate/README.md": "5de89c5e76ae8914952f41fd0c5a206753398c554727d1e5ad26f6ad6c0ea776",
-    ".github/python-version-gate/python_version_gate.py": "514c7e06f63c6887fee3f1b697e4cdbf7f4691fada4e026f6ad4d9f6c3b37222",
-    ".github/python-version-gate/test_python_version_gate.py": "807fb013f390a870188c7e61a92f4ff452129c869957ae359d90e8029fb672d5",
+    ".github/python-version-gate/README.md": "9f01308018a30a9a331006448e8a85121e93c3409cb0b4d6a31a9154f106d713",
+    ".github/python-version-gate/python_version_gate.py": "d31f0721f7ac35f1c670e8d7d9312fca1343cd8e402b5c45d59622f462f8e812",
+    ".github/python-version-gate/test_python_version_gate.py": "5400ac44d592cce2287cb3f928ac3a74c2164eaf24a4bbb7ebc40a7b74ee60ce",
     ".github/setup-gate/README.md": "8b8a905cfc5ec58cd31619685bf9aedb3ee4a27bc05d64da7b044f6f85fc8026",
     ".github/setup-gate/doctor.ps1": "e7a1c6cb878651596c5dab56ce28fd41009a45fa9a3ec280016fc76d0ce2fd36",
     ".github/setup-gate/doctor.py": "593d04e71094e4fab163ad7c17a6018ec93d171c0874f3412896a17f5fbc2e38",
@@ -289,9 +289,8 @@
     ".github/workflows/setup-tools.yml": "25d42d6d2ffdf443cc0dab8f9c9e5d04dc92733309db733989db57269933fc42",
     ".harness/agent-rules.md": "c8d19d2f77c5c2035eb7050ce07410399a8012c0b42730150d714beb464deee3",
     ".harness/python-version": "a876e0b10411037a012498b9fe18d9bc1df32ed8b722a13564dc944ddcfd9135",
-    ".harness/python-version-before": "7b55f8e67b5623c4bef3fa691288da9437d79d3aba156de48d481db32ac7d16d",
     ".harness/render.py": "0dd61f163bfae96368a06fa42e27a54c2082788a67a8dd8ba1444cc979f96cd1",
-    ".harness/settings.base.json": "f622d35501f9bc9d181b6a919164e13bf01ab6e812510237564a875ca247cfc4",
+    ".harness/settings.base.json": "33da53e0097d97c8cb2410a0d475d177bba6b51f1efb74e164bccb0deb60aad2",
     "docs/commands/branch.md": "b51f121f82d90dcaaec9fff23582b680cdd092b6f14e55cda125505d94b6a941",
     "docs/commands/bug-sweep.md": "6ff4728689efa79251956d6ea1d784fdd2ccf1ac8a10a61460a9dd3ddb24de7d",
     "docs/commands/deps.md": "35f5d299d0281e768a09dce10977988a6ed17352db8f75935fc1e199c4d6b2cb",
@@ -304,6 +303,6 @@
     "docs/harness/pitfalls.md": "cbcb253e1002cdd991647c459b8cf888a58c37eabfbe3104ac0f8cc9e644ee74",
     "docs/harness/task-list.md": "c8bfedba1e40d8611eab63256875d16bae6cdb9eaeaf600f803d0716892fbaf9",
     "docs/harness/token-rules.md": "6c975dd56b4bf97dc4786a818ac6610a53b1a4de98475df599b46ec1b399bd5c",
-    "docs/harness/working-rules.md": "03c132f9caa7c7ead69ecf8ee08e9081cf7cf6e69afda0ae6bb5d83d8dc2efeb"
+    "docs/harness/working-rules.md": "932883decb339b7fc823148e9498bc3638f01b1f09b94a1c338e3fbc92a0a87b"
   }
 }

@@ -29,7 +29,7 @@ class GateTests(unittest.TestCase):
     def refused(self, path: str, text: str) -> list[str]:
         self.write(path, text)
         try:
-            return gate.audit(self.root, "3.12")[0]
+            return gate.audit(self.root, "3.12")
         finally:
             (self.root / path).unlink()
 
@@ -115,6 +115,9 @@ class GateTests(unittest.TestCase):
             ("docs/superpowers/plans/a.md", "py -3.11\n"),
             ("docs/architecture/adr/0001-a.md", "py -3.11\n"),
             ("CHANGELOG.md", "py -3.11\n"),
+            ("docs/baseline-2026-11.md", "py -3.11\n"),
+            ("docs/baseline-2026-11-02.md", "py -3.11\n"),
+            ("tools/sets/reviews.json", '[{"text": "the documented setup (`py -3.11`)"}]\n'),
             ("blob.bin", "\0 py -3.11\n"),
         ):
             with self.subTest(path=path):
@@ -128,6 +131,12 @@ class GateTests(unittest.TestCase):
         for path, text in ((".github/workflows/changelog.yml", STEP + "'3.11'\n"), ("tools/changelog.sh", "py -3.11\n")):
             with self.subTest(path=path):
                 line, = self.refused(path, text)
+                self.assertIn("names 3.11", line)
+
+    def test_a_file_named_much_as_a_record_is_read(self) -> None:
+        for path in ("docs/baseline.md", "tools/baseline-2026-11.py", "tools/reviews.py", "tools/sets/old-reviews.json"):
+            with self.subTest(path=path):
+                line, = self.refused(path, "py -3.11\n")
                 self.assertIn("names 3.11", line)
 
     def test_an_ignored_file_is_not_read_and_an_untracked_one_is(self) -> None:
@@ -157,27 +166,6 @@ class GateTests(unittest.TestCase):
         self.write(gate.VERSION_FILE, "3.14\n")
         code, said = self.run_main()
         self.assertEqual((1, 2), (code, said.count("names 3.12, not 3.14")), said)
-
-    def test_the_version_being_left_is_passed_beside_the_new_one_and_no_third(self) -> None:
-        self.write(gate.VERSION_FILE, "3.14\n")
-        self.write(gate.BEFORE_FILE, "3.12\n")
-        self.write("a.md", "py -3.14\n")
-        self.write(".github/workflows/ci.yml", STEP + "'3.12'\n")
-        code, said = self.run_main()
-        self.assertEqual((0, True), (code, "but for 1 places still on 3.12" in said), said)
-        code, said = self.run_main("--strict")
-        self.assertEqual((1, 1), (code, said.count("names 3.12, not 3.14")), said)
-        self.write("b.md", "py -3.13\n")
-        code, said = self.run_main()
-        self.assertEqual((1, 1, 0), (code, said.count("names 3.13, not 3.14"), said.count("names 3.12")), said)
-
-    def test_a_version_being_left_that_does_not_read_is_refused(self) -> None:
-        self.write("a.md", "py -3.12\n")
-        for text in ("", "3.12 3.13\n", "any\n"):
-            with self.subTest(text=text):
-                self.write(gate.BEFORE_FILE, text)
-                code, said = self.run_main()
-                self.assertEqual((1, True), (code, f"{gate.BEFORE_FILE} must hold one version" in said), said)
 
 
 if __name__ == "__main__":
