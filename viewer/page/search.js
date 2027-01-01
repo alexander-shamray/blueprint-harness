@@ -72,7 +72,8 @@ function searchFor(query = "") {
       let best = null;
       const at = terms[n].findIndex(form => thing.text.includes(form.text));
       if (at >= 0) best = { at, off: 0 };
-      else if (alike && terms[n][0].most) for (const number of thing.words) { const one = away(n, thing.known, number); if (one && !(best?.off <= one.off)) best = one; }
+      // No word is nearer than one edit, since one with none is in the text, so the first such ends the count.
+      else if (alike && terms[n][0].most) for (const number of thing.words) { const one = away(n, thing.known, number); if (one && !(best?.off <= one.off)) { best = one; if (one.off < 2) break; } }
       if (!best) return null;
       how.push(best);
     }
