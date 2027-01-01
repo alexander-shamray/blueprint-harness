@@ -1777,7 +1777,9 @@ the change's.
 whatever else is rerun, and a rerun would only delay the answer. So a red test
 beside a cancelled download is an exit 1 at once, as are a red status or
 another app's check, a run that never started, and any red of a workflow the
-pull request edits, whose steps are then the change's to answer for. The one red
+pull request edits, whose steps are then the change's to answer for. The edit
+alone makes no red of a run still going: unless a job of it has failed at a step
+of its own, the wait goes on until that run ends (blueprint-harness#1874). The one red
 status that is not is a status the runner's own red run posted, as `gates.yml`
 does for a gate whose fetch failed: its rerun posts it again. A test that
 fails because a service crashed under it is a red test here: the steps cannot

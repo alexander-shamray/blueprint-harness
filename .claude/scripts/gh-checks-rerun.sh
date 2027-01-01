@@ -73,7 +73,8 @@ tries_made() {
 
 # `red_of <repo> <pr> <oid> <runs> <checks>`: the red runs of the head that are over, as `[{id, name, url, state, jobs}]`, every job of
 # them the runner's; or 1 with a line on stderr naming what is the change's, and 3 a read that failed. One red of the
-# change's own is enough, since that head stays red whatever is rerun.
+# change's own is enough, since that head stays red whatever is rerun. A run still going is no red for its workflow
+# being edited: only a red step of a job of it is, and the callers wait for the rest.
 red_of() {
   local repo="$1" pr="$2" runs="$4" checks="$5" named files id jobs one all="" why
   named=$(runner_steps) || return 3
@@ -95,7 +96,7 @@ red_of() {
       | $run + {jobs: $jobs, why:
           (([$files[] | . as $file | select($run.path == $file or any($run.called[]; endswith("/" + $file)))] | first)
              as $edited
-           | if $run.path == "" or $edited != null then "the pull request changes its workflow, \($edited // "unnamed")"
+           | if $run.state != "pending" and ($run.path == "" or $edited != null) then "the pull request changes its workflow, \($edited // "unnamed")"
              elif ($jobs | length) == 0 and $run.state != "pending" then "run \($run.id) ended \($run.state) with no job that did"
              else [$jobs[] | select(.step == null) | "\(.name) is \(.conclusion) at a step of its own"] | first end)}
       ' 2> /dev/null) || { echo "the jobs of run $id did not arrive whole, as the JSON expected" >&2; return 3; }
