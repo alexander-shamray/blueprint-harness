@@ -541,6 +541,53 @@ class ListsPageTests(RunsCase):
         self.assertEqual(["s2", "s3", "s4", "s5", "s1"], re.findall(r"s\d", shown["folded"]))
         self.assertTrue(shown["folded"].startswith("Шаги запуска●"), shown["folded"])
 
+    def test_a_deps_night_stands_under_its_repositorys_one_card_and_has_no_step_and_no_numbers(self):
+        self.clock = datetime.now(timezone.utc).isoformat()
+        home = "https://github.com/own/shop"
+        pulls = [
+            {"number": 30, "title": "bump a", "state": "merged"},
+            {"number": 31, "title": "bump b", "state": "rebase"},
+            {"number": 32, "title": "bump c", "state": "repair", "issue": {"number": 7, "url": f"{home}/issues/7"}},
+            {"number": 33, "title": "bump d", "state": "one this page does not know"}]
+        deps = {
+            **self.night("shop", True),
+            "run": "20260101-020202",
+            "started": self.clock,
+            "counts": None,
+            "deps": [{"issue": None, "why": "said", "url": f"{home}/pull/{pull['number']}", **pull} for pull in pulls],
+            "groups": []}
+        repair = {"id": "D1", "title": "Repair the bump", "status": "running", "issues": [7]}
+        counts = {"ready": 1, "running": 1, "standing": 0, "done": 5}
+        steps = [{"id": "s1", "repo": repo, "kind": "run", "status": "running"} for repo in ("shop", "shed")]
+        lines = (r"Обновления зависимостей · с \d\d:\d\d⏳ PR #31 bump b · ждёт rebase от Dependabot"
+                 r"● PR #32 bump c · чинит агент, #7⏳ PR #33 bump d · ждётГотово: 1✓ PR #30 bump a · слит")
+
+        def shown(steps, *nights):
+            given = {"conducts": [{**self.conduct("x", True), "steps": steps}] if steps else [], "nights": nights}
+            return self.drive(ONCE_DRIVER, given)
+        beside = shown(
+            steps[:1],
+            {**deps, "groups": [repair]},
+            {**self.night("shop", True), "started": self.clock, "counts": counts})
+        self.assertEqual("", beside["net"])
+        self.assertEqual(1, len(beside["cards"]))
+        self.assertRegex(beside["cards"][0], r"^shop s1 · с \d\d:\d\d1 ▸ готова")
+        self.assertRegex(beside["open"], lines)
+        self.assertIn("Repair the bump", beside["titles"])
+        # The night a step has just launched, which wrote nothing yet, is its repository's card too.
+        starting = shown(steps, deps)
+        self.assertEqual(["shop s1", "shed s1"], starting["cards"])
+        self.assertRegex(starting["open"], f"ночь начинается, задач ещё нет{lines}")
+        alone = shown([], deps)
+        self.assertEqual(["shop "], alone["cards"])
+        self.assertRegex(alone["open"], f"^shop {lines}$")
+        self.assertNotIn("задач ещё нет", alone["open"])
+
+    def test_a_deps_night_in_the_archive_is_named_as_what_it_was(self):
+        past = {**self.night("shed", False), "deps": [], "counts": {"done": 1, "standing": 0}}
+        shown = self.drive(LIST_DRIVER, {"conducts": [], "nights": [past]})
+        self.assertIn("обновления зависимостей, ", shown["past"])
+
     def test_the_queue_and_the_waits_are_a_line_each_with_what_holds_them_in_the_tooltip(self):
         steps = [
             {"id": "s1", "repo": "shop", "kind": "run", "status": "running"},

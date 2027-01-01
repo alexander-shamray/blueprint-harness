@@ -24,6 +24,7 @@ from dispatch_run import (
     project_slug)
 from harness_sync import private, weekly_limit
 from viewer import group_state, search_index, task_graph
+from viewer.read_bumps import bumps
 from viewer.read_journal import entries, records
 from viewer.read_pulls import UNASKED
 from viewer.read_resources import api_limit, standing
@@ -703,8 +704,16 @@ class Nights:
         path = self._repo(name)
         # They read which pull requests are merged, which a group's state goes by.
         lists()
-        _, state, is_open, groups = self._night(path, run)
-        if is_open:
+        directory, state, is_open, groups = self._night(path, run)
+        notes = state.get("deps") if state.get("kind") == "deps" and isinstance(state.get("deps"), dict) else None
+        # A /deps night that reported tells of no pull request any more, but a later one may have resumed its repair.
+        told = bumps(notes, self.linked.get(name, (None,))[0]) if notes and is_open else []
+        is_open = is_open or notes is not None and any(
+            self._in_work(path, directory, group["id"], entry) for entry, group in groups)
+        if notes is not None and is_open:
+            # The repository's numbers are its /dispatch night's to say.
+            counts = None
+        elif is_open:
             counts = self._heading([lists()[0].get(name) or {**UNSEEN, "name": name}])
         else:
             work, left = self._work(path, [run])
@@ -725,6 +734,8 @@ class Nights:
             "conducted": state.get("conducted") is True,
             "open": is_open,
             "counts": counts,
+            # None of a /dispatch night.
+            "deps": None if notes is None else told,
             "groups": [shown for _, shown in groups]}
 
     def totals(self, run, lists=None):
@@ -868,8 +879,9 @@ class Nights:
     def _reds(repos, nights):
         """(each red `main` that holds what would start otherwise, for the head of the page; {repository: its `start`, with
         the `red` that is said there instead}). One on pause or in no night of the open run holds nothing. A repository the
-        run does not hold, or with no such run, is told of while a night of its own is open."""
-        opened, head, places = {night["repo"] for night in nights if night["open"]}, [], {}
+        run does not hold, or with no such run, is told of while a /dispatch night of its own is open."""
+        opened = {night["repo"] for night in nights if night["open"] and night["deps"] is None}
+        head, places = [], {}
         for repo in repos:
             start = repo["start"]
             first = start["place"] in ("soon", "planned") if start else repo["name"] in opened

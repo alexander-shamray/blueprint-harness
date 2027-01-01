@@ -41,6 +41,24 @@ def made():
         "why": ""}
     busy = runs["conducts"][0]["counts"]["busy"]
     runs["conducts"][0]["counts"]["busy"] = [*busy, "yard#8"]
+    # A /deps night beside the other one of its repository, and one alone, with a line of every state the page words.
+    states = ("person", "repair", "prepare", "given", "rerun", "checks", "rebase", "young", "waits", "new", "merged")
+    pulls = [{
+        "number": 1390 + n,
+        "title": "bump @a-long-scope/and-a-longer-package-name from 10.14.0-preview.1 to 10.16.0 in /src/Admin.Web",
+        "url": f"https://example.com/pull/{1390 + n}",
+        "state": state,
+        "why": "said by the night",
+        "issue": {"number": 7, "url": "https://example.com/7"} if state == "repair" else None}
+             for n, state in enumerate(states)]
+    runs["nights"] += [{
+        "repo": repo,
+        "run": "20270101-101210",
+        "open": True,
+        "started": runs["nights"][0]["started"],
+        "counts": None,
+        "deps": pulls,
+        "groups": []} for repo in ("yard", "a-much-longer-shop-frontend")]
     question = "Какой шлюз берём для оплаты картой? Старый закрывают в мае, новый просит договор и проверку магазина."
     runs["yours"]["now"][0].update(question=question, reply=REPLY)
     runs["yours"]["desk"] = DESK
