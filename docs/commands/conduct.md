@@ -1928,6 +1928,20 @@ cannot take, such as one whose worktree is gone. A repository reads the label
 only once a sync has brought it that rule; until then the label records the
 approval and starts the night, and nothing more.
 
+**A merge question whose pull request ended is withdrawn** (#1871). A sync's
+question stood for hours after the next sync had closed its pull request: the
+owner had nothing left to approve, the session may not answer a merge question,
+and an open one keeps the machine awake and the run from closing. So each `wake`
+reads the pull request of every open merge question and ends one that is closed
+or merged, printing `withdrawn Q<k> on <repo>#<n>: <why>`. It is kept with
+`withdrawn`, the reason, and is no `yes` or `no`: it frees no row, counts as no
+word of the owner's and brings a night that names it nothing, `approve-merge`
+refuses it, and its issue, where it still waits on the owner, is `unasked`
+again. A pull request GitHub does not answer for leaves its question open, and
+one that is open is the owner's as before. Where a label put on for the question
+cannot be taken off, the line is `not withdrawn …` and the question stays, since
+that label would approve the issue's next pull request unasked.
+
 **The automerge setting answers a merge question in the owner's place.** In the
 run `20261208-202554` the owner answered a merge question and asked that the
 conductor answer ones like it from then on, since a green, clean pull request's

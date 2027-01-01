@@ -1402,6 +1402,16 @@ class GraphTests(Case):
             with self.subTest(answer):
                 self.assertEqual(("waits", why), self.card())
 
+    def test_a_withdrawn_merge_question_is_neither_open_nor_an_answer(self):
+        self.tasks(self.row(4, "OWNER; which form"))
+        withdrawn = {"kind": "merge", "pr": 9, "withdrawn": "PR #9 was closed without a merge"}
+        self.asked((4, "withdrawn", 1, withdrawn))
+        item, = self.yours()["now"]
+        self.assertEqual("", item["question"])
+        self.assertNotIn("Q1", self.card()[1])
+        self.asked((4, "yes", 1), (4, "withdrawn", 2, withdrawn))
+        self.assertEqual(("waits", "ответ получен (Q1), возьмёт следующая ночь"), self.card())
+
     def test_an_approval_is_of_the_whole_group(self):
         self.tasks(self.row(4, "OWNER"), self.row(5, "OWNER; which form"), self.row(6, "OWNER; which form", group="B1"))
         self.pulls["own/shop"] = {"sync": None, "bumps": [], "approved": [4]}, ""

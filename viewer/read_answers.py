@@ -155,7 +155,7 @@ class Answers:
         that was recorded)}."""
         found = {}
         for qid, asked in read_json(directory / "questions.json").items():
-            if not isinstance(asked, dict) or not isinstance(asked.get("answered"), str):
+            if not isinstance(asked, dict) or not isinstance(asked.get("answered"), str) or asked.get("withdrawn"):
                 continue
             for key in (qid, f"{asked.get('repo')}#{asked.get('issue')}"):
                 if key not in found or launched_after(asked["answered"], found[key][1]):
@@ -265,7 +265,9 @@ class Answers:
         """An issue's `_asked` as the graph takes it, by the record `entry` of the newest group that held the issue: an
         answer its executor launched after, or that was on the issue as the group ended, is spent, as a night judges."""
         waiting = [(qid, str(asked.get("text") or "")) for qid, asked in questions if asked.get("answered") is None]
-        given = [(qid, asked) for qid, asked in questions if isinstance(asked.get("answered"), str)]
+        # One withdrawn has nobody's answer.
+        given = [(qid, asked) for qid, asked in questions
+                 if isinstance(asked.get("answered"), str) and not asked.get("withdrawn")]
         found = task_graph.Asked(waiting[-1] if waiting else None)
         newest = given[0] if given else None
         for each in given[1:]:
