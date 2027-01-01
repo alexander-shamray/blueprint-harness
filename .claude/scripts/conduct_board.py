@@ -5995,10 +5995,6 @@ def approves(command, tool):
 
 # The helper's call as an approval's line has to spell it, and the words that may follow it there.
 CALL = ("py", "-3.14", ".claude/scripts/conduct_board.py")
-# The version a move is leaving, as `.harness/python-version-before` names it. A session launched before the move spells
-# its calls with it, and its approvals are still put to the owner.
-LEFT = "3.12"
-CALLS = (CALL, ("py", f"-{LEFT}", CALL[2]))
 PLAIN_WORD = re.compile(r"[\w./:=-]+", re.ASCII)
 HOW = ("Write the helper's call in full and alone in its line, `py -3.14 .claude/scripts/conduct_board.py <subcommand> … "
        "--run <run>`, with no variable, `$(…)`, loop, heredoc or other program around it. Write a file it reads in a "
@@ -6040,7 +6036,7 @@ def plain_approval(command):
     """The parsed arguments of `command` where it is one plain call of an approval and nothing else, or None."""
     words = command.strip().split(" ") if isinstance(command, str) else []
     words = [word for word in words if word]
-    if tuple(words[:3]) not in CALLS or words[3:4] == [] or words[3] not in APPROVALS or not all(
+    if tuple(words[:3]) != CALL or words[3:4] == [] or words[3] not in APPROVALS or not all(
             map(PLAIN_WORD.fullmatch, words)):
         return None
     said = io.StringIO()

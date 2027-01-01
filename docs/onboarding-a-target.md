@@ -181,8 +181,7 @@ The jobs of step 7 are the target's own too.
   Python version gate over the whole tree from the first sync, so a workflow,
   script or document of the target's that names another version than
   `.harness/python-version` is red, and so is a pinned requirement set that
-  does not say which Python it was locked for. While a move is under way the
-  version being left passes too.
+  does not say which Python it was locked for.
   `.github/python-version-gate/README.md` says what it reads.
 - **The output gate, where the target does not exclude it.** It runs after
   the target's own build, as `.github/output-gate/README.md` says.

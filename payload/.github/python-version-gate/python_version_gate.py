@@ -1,8 +1,7 @@
 """The Python version gate: `.harness/python-version` names the one version, and no file names another.
 
 Read are a workflow's `python-version`, a `py -3.x` or `python3.x` in any text file, and a pinned set's `Locked for`.
-Prose is not: "Python 3.12 or newer" is a floor. While `.harness/python-version-before` is there, the version it names
-is passed too, unless `--strict` is given."""
+Prose is not: "Python 3.12 or newer" is a floor."""
 
 from __future__ import annotations
 
@@ -15,8 +14,6 @@ from pathlib import Path
 from typing import NamedTuple
 
 VERSION_FILE = ".harness/python-version"
-# The version being left. A sync brings the new one to a target whose own files still name the old.
-BEFORE_FILE = ".harness/python-version-before"
 # History says what was true when it was written: decision records, changelogs, archived plans, a dated baseline with
 # its commands as they ran, and recorded reviews, which quote the files of their day.
 HISTORY = re.compile(
@@ -49,19 +46,14 @@ class Place(NamedTuple):
     says: str
 
 
-def expected(root: Path, file: str = VERSION_FILE) -> str:
+def expected(root: Path) -> str:
     try:
-        text = (root / file).read_text(encoding="utf-8")
+        text = (root / VERSION_FILE).read_text(encoding="utf-8")
     except OSError as error:
-        raise GateError(f"{file} was not read: {error}") from error
+        raise GateError(f"{VERSION_FILE} was not read: {error}") from error
     if not re.fullmatch(r"\d+\.\d+\r?\n?", text):
-        raise GateError(f"{file} must hold one version, as 3.14, and nothing else")
+        raise GateError(f"{VERSION_FILE} must hold one version, as 3.14, and nothing else")
     return text.strip()
-
-
-def before(root: Path) -> str | None:
-    """The version being left, or `None` where no move is under way."""
-    return expected(root, BEFORE_FILE) if (root / BEFORE_FILE).exists() else None
 
 
 def files(root: Path) -> list[str]:
@@ -135,29 +127,24 @@ def places(root: Path, skip: Collection[str] = ()) -> list[Place]:
     return found
 
 
-def audit(root: Path, version: str, old: str | None = None) -> tuple[list[str], int]:
-    """What is refused, a line each, and how many places name `old`, which is passed.
-
-    A scan that saw no version anywhere is refused too: it looked at nothing."""
+def audit(root: Path, version: str) -> list[str]:
+    """What is refused, a line each. A scan that saw no version anywhere is refused too: it looked at nothing."""
     seen = places(root)
     if not seen:
         raise GateError("no file names a Python version, so nothing was judged")
     wrong = [at for at in seen if at.version != version]
-    lines = [f"{at.path}:{at.line}: {at.says!a} " + (f"names {at.version}" if at.version else "names no version to read")
-            + f", not {version}" for at in sorted(wrong, key=lambda at: at[:2]) if old is None or at.version != old]
-    return lines, len(wrong) - len(lines)
+    return [f"{at.path}:{at.line}: {at.says!a} " + (f"names {at.version}" if at.version else "names no version to read")
+            + f", not {version}" for at in sorted(wrong, key=lambda at: at[:2])]
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--repo", type=Path, default=Path(__file__).resolve().parents[2])
-    parser.add_argument("--strict", action="store_true", help=f"refuse the version {BEFORE_FILE} names too")
     args = parser.parse_args(argv)
     root = args.repo
     try:
         version = expected(root)
-        old = None if args.strict else before(root)
-        lines, left = audit(root, version, old)
+        lines = audit(root, version)
     except GateError as error:
         print(f"python-version-gate: {error}", file=sys.stderr)
         return 1
@@ -166,8 +153,7 @@ def main(argv: list[str] | None = None) -> int:
     if lines:
         print(f"python-version-gate: {len(lines)} refused; {VERSION_FILE} names {version}", file=sys.stderr)
         return 1
-    print(f"python-version-gate: every file names {version}"
-          + (f", but for {left} places still on {old}, which --strict lists" if left else ""))
+    print(f"python-version-gate: every file names {version}")
     return 0
 
 
