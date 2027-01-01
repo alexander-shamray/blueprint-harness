@@ -302,8 +302,11 @@ class TheApprovals(Workspace):
 
     def wake_reading(self, state):
         """A wake to which GitHub gives the pull request's `state`, or raises it."""
-        with mock.patch.object(cb, "helper", side_effect=state if isinstance(state, Exception) else None,
-                               return_value=json.dumps({"state": state if isinstance(state, str) else ""})):
+        def read(*_):
+            if isinstance(state, Exception):
+                raise state
+            return json.dumps({"state": state})
+        with mock.patch.object(cb, "helper", read):
             return self.wake()
 
     def test_a_merge_question_whose_pull_request_ended_is_withdrawn_and_cannot_be_approved(self):
