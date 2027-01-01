@@ -1413,5 +1413,125 @@ class HandedBackTests(Case):
                 self.assertEqual(status, self.told()[0])
 
 
+class DepsNightTests(ListCase):
+    """A /deps night beside the /dispatch night of its repository, and alone."""
+    LATER = "20260101-020202"
+
+    def setUp(self):
+        super().setUp()
+        self.put(self.repo / ".harness" / "config.json", {"repo": "own/shop", "task_list": ".todo/shop.md"})
+        self.tasks(remaining=[7, 8])
+        self.deps = self.night.parent / self.LATER
+
+    def event(self, pr, state, action, outcome, oid="a"):
+        return {
+            "pr": pr,
+            "title": f"chore(deps-dev): bump p{pr}",
+            "oid": oid,
+            "state": state,
+            "action": action,
+            "outcome": outcome}
+
+    def noted(self, groups=None, **notes):
+        self.put(
+            self.deps / "state.json",
+            {"run": self.LATER, "kind": "deps", "groups": groups or {}, "deps": {"events": [], "seen": {}, **notes}})
+
+    def nights(self):
+        return {night["run"]: night for night in self.runs.overview(5)["nights"]}
+
+    def states(self):
+        return {pull["number"]: pull["state"] for pull in self.nights()[self.LATER]["deps"]}
+
+    def test_it_has_no_numbers_and_the_night_beside_it_has_the_repositorys(self):
+        self.noted()
+        nights = self.nights()
+        self.assertEqual((None, [], True), tuple(nights[self.LATER][key] for key in ("counts", "deps", "open")))
+        self.assertIsNone(nights[RUN]["deps"])
+        self.assertEqual(2, nights[RUN]["counts"]["standing"])
+
+    def test_each_pull_request_stands_as_the_nights_notes_say(self):
+        told = {
+            1: ("green", "merge", "merged"),
+            2: ("stale", "rebase", "asked Dependabot to rebase"),
+            3: ("stale", "wait", "waiting for the rebase Dependabot was asked for"),
+            4: ("pending", "wait", "its checks or its mergeability are not settled"),
+            5: ("red-first", "rerun", "reran the failed jobs"),
+            6: ("pending", "wait", "its checks or its mergeability are not settled", "again"),
+            7: ("red", "wait", "repair started: #40"),
+            8: ("held", "wait", "preparation started: #41"),
+            9: ("red", "leave", "given to /dispatch run r: #42"),
+            10: ("managed", "hand", "handed to blueprint-harness#9"),
+            11: ("young", "later", "its version may be new"),
+            12: ("red", "report", "repair failed (#43): no"),
+            13: ("red", "rebase", "repaired: asked Dependabot to rebase onto the fix of #44"),
+            14: ("red", "rebase", "repaired: asked Dependabot to rebase onto the fix of #44"),
+            15: ("pending", "wait", "its checks or its mergeability are not settled"),
+            16: ("red", "wait", "waiting for a free executor"),
+            18: ("held", "leave", "prepared, and #45 asks the owner")}
+        records = [
+            ("running", 40, [7], {}),
+            ("running", 41, [8], {"held": "p8"}),
+            ("given", 42, [9], {"to": "r"}),
+            ("failed", 43, [12], {}),
+            ("repaired", 44, [13, 14], {}),
+            ("asked", 45, [18], {"held": "p18"})]
+        self.noted(
+            events=[
+                {**self.event(None, "unread", "report", "GitHub did not answer"), "title": ""},
+                self.event(1, "pending", "wait", "its checks or its mergeability are not settled"),
+                *(self.event(pr, *event) for pr, event in told.items())],
+            seen={"17": "chore(deps): bump p17"},
+            rerun=["again"],
+            listed=[pr for pr in (*told, 17) if pr not in (1, 10, 14, 15)],
+            repairs={f"c{issue}": {"state": state, "issue": issue, "prs": prs, **more} for state, issue, prs, more in records})
+        self.assertEqual(
+            {
+                1: "merged", 2: "rebase", 3: "rebase", 4: "checks", 5: "rerun", 6: "rerun", 7: "repair", 8: "prepare",
+                9: "given", 10: "handed", 11: "young", 12: "person", 13: "rebase", 14: "repaired", 15: "closed",
+                16: "waits", 17: "new", 18: "person"},
+            self.states())
+        seventh = self.nights()[self.LATER]["deps"][6]
+        self.assertEqual(
+            {
+                "number": 7,
+                "title": "bump p7",
+                "url": "https://github.com/own/shop/pull/7",
+                "state": "repair",
+                "why": "repair started: #40",
+                "issue": {"number": 40, "url": "https://github.com/own/shop/issues/40"}},
+            seventh)
+
+    def test_before_its_first_list_nothing_is_said_to_be_closed(self):
+        self.noted(seen={"5": "bump p5"})
+        self.assertEqual({5: "new"}, self.states())
+
+    def test_a_finished_one_leaves_no_card_unless_it_repaired(self):
+        merged = [self.event(1, "green", "merge", "merged")]
+        self.noted(events=merged, listed=[])
+        self.put(self.deps / "report.md", "done")
+        self.assertEqual([RUN], list(self.nights()))
+        self.noted({"D1": {"status": "done", "issues": [7], "keys": ["#7"]}}, events=merged, listed=[])
+        night = self.nights()[self.LATER]
+        self.assertEqual(
+            (False, [], {"done": 1, "standing": 0}),
+            tuple(night[key] for key in ("open", "deps", "counts")))
+
+    def test_a_reported_one_stays_open_while_its_repair_runs(self):
+        self.noted({"D1": {"status": "running", "issues": [7], "launched": "2026-01-01T02:02:02+00:00"}})
+        self.put(self.deps / "report.md", "done")
+        self.assertFalse(self.nights()[self.LATER]["open"])
+        self.put(self.deps / "D1.pid", f"{os.getpid()}\n")
+        night = self.nights()[self.LATER]
+        self.assertEqual((True, None, "running"), (night["open"], night["counts"], night["groups"][0]["status"]))
+
+    def test_it_makes_no_red_main_hold_what_no_night_would_start(self):
+        red = [{"name": "shop", "start": None, "red": [{"id": "shop#1"}]}]
+        for deps, head in ((None, red[0]["red"]), ([], [])):
+            with self.subTest(deps=deps):
+                nights = [{"repo": "shop", "open": True, "deps": deps}]
+                self.assertEqual((head, {}), self.runs._reds(red, nights))
+
+
 if __name__ == "__main__":
     unittest.main()

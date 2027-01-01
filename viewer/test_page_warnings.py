@@ -23,6 +23,7 @@ PLACES = {
     'error: ["✗", "bad", "остановлена"': 'rows(TASKS, ["error", "conductor", "main"])',
     'conductor: ["◆", "wait"': 'rows(TASKS, ["error", "conductor", "main"])',
     'main: ["⚑", "wait"': 'rows(TASKS, ["error", "conductor", "main"])',
+    'person: ["?", "wait"': 'rows(BUMPED, ["person"])',
     'account: ["✗", "bad"': "rows(STATES, STOPS)",
     'stopped: ["✗", "bad"': "rows(STATES, STOPS)",
     'failed: ["✗", "bad"': "rows(STATES, STOPS)",

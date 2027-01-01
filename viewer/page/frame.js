@@ -2,7 +2,7 @@
 import { $, el, signed, sketch, day, spent, hinted, hush, lapse, icon, leads } from "./words.js";
 import { NEW, LOOKS, mem, phone, inSight, tops, steady, listSpot, unfolded, opens } from "./record.js";
 import { traced, weigh } from "./tasks.js";
-import { conductPart, nightly, ran, startingPart, queueLines, nightPart, setPlaces } from "./lists.js";
+import { conductPart, nightly, ran, startingPart, updatesPart, queueLines, nightPart, setPlaces } from "./lists.js";
 import { seenYours, drafts, showYours } from "./owner.js";
 import { warmed, showHeat, showResources } from "./resources.js";
 import {
@@ -126,9 +126,11 @@ async function runs() {
       drawn = text;
       const conducts = open => all.conducts.filter(c => c.open === open).map(c => conductPart(c, all.tasks, all.yours?.conductor));
       const run = all.conducts.find(c => c.open), steps = run?.steps.filter(nightly) ?? [];
-      const nights = open => all.nights.filter(n => n.open === open).map(n => nightPart(n, all.tasks, steps.find(s => ran(s, n))));
-      const starting = steps.filter(s => !all.nights.some(n => (n.open || s.launched) && ran(s, n))).map(startingPart);
-      const now = conducts(true), past = [...conducts(false), ...nights(false)], live = [...nights(true), ...starting], repos = el("div", "repos");
+      // An open /deps night stands under its repository's one card, whatever that card is of, and has one of its own where there is none.
+      const updates = Map.groupBy(all.nights.filter(n => n.open && n.deps), n => n.repo), updatesOf = repo => { const some = updates.get(repo) ?? []; updates.delete(repo); return some; };
+      const nights = open => all.nights.filter(n => n.open === open && !(open && n.deps)).map(n => nightPart(n, all.tasks, steps.find(s => ran(s, n)), open ? updatesOf(n.repo) : []));
+      const starting = steps.filter(s => !all.nights.some(n => (n.open || s.launched) && ran(s, n)));
+      const now = conducts(true), past = [...conducts(false), ...nights(false)], live = [...nights(true), ...starting.map(s => startingPart(s, updatesOf(s.repo))), ...[...updates.values()].map(updatesPart)], repos = el("div", "repos");
       repos.append(...live); if (live.length) now.push(repos);
       if (run) now.push(...queueLines(run));
       const held = document.activeElement?.dataset?.key, said = hinted?.dataset.key, top = $("list").scrollTop;

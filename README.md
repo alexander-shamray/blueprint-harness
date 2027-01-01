@@ -319,7 +319,17 @@ alone, and a keyboard's focus on a task's card draws one frame round all of it.
 
 A running night is told once, by its repository's card, with the id of the
 conductor's step that launched it and since when; one that has written nothing
-yet has a card that says so. Under the cards stand a line for the nights in the
+yet has a card that says so. A night of `/deps` is no such night: it has neither
+numbers nor a step's id, and stands under its repository's one card as
+*Обновления зависимостей*, or alone under the repository's name where no other
+night is open there. It has a line for each pull request of Dependabot's it knows
+of, by the night's own notes, whose words are in the tooltip: one that is merged,
+handed to the harness or closed is folded, and the others say what they wait for,
+*ждёт rebase от Dependabot*, *проверки идут*, *проверки не прошли, запущены
+снова*, *чинит агент* with the issue of the repair, or, in amber, *нужен человек*.
+A repair's executor has the card of any task. Once the night has reported, only
+one that made repairs is kept in the archive, and it stays open while one still
+runs. Under the cards stand a line for the nights in the
 queue, one for the repositories on pause, *на паузе по вашему слову*, one,
 *ночей нет*, for a red `main` in a repository the plan has no night for, one for
 the waits for a date and one for the other waits, each with what
@@ -611,9 +621,9 @@ While a run is open, a repository whose `main` is red is named first of all, at
 the top of the page over either view, with its issue and the number of tasks
 held for it, since only its repair starts there. That is where a night is open or
 still to come in the plan, or, in a repository the run does not hold, where one
-is open: a red `main` on pause or in no night holds nothing that would start, and
-is told under the cards and beside its ready tasks, and in no night by its
-island's outline too. One of them may share files
+is open, one of `/deps` aside: a red `main` on pause or in no night holds
+nothing that would start, and is told under the cards and beside its ready
+tasks, and in no night by its island's outline too. One of them may share files
 with a running group too: a night under a red `main` records the red alone. The
 line goes, and the tasks are free of it, once the issue is closed: the
 conductor's survey says when, and without one the task list, at the night's next

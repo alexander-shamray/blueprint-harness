@@ -1,7 +1,7 @@
 // The runs with their numbers, and the lists of tasks those open.
 import {
   el, sketch, TASKS, state, WAITS, day, until, spent, quiet, FINISHED, stepLine, titled, chip, hush, hint, plural,
-  today, leads
+  comma, today, leads
 } from "./words.js";
 import { unfolded, opens } from "./record.js";
 import { task, traced, pullsOf, doing, groupState, groupRank, groupTask, folded } from "./tasks.js";
@@ -224,13 +224,42 @@ function conductPart(c, about, back = []) {
 }
 // A night is told once, by its repository's card. `ran` is whether the night is the one this step launched, or went on with.
 const nightly = s => s.kind === "run" && s.status === "running";
-const ran = (s, n) => s.repo === n.repo && (s.night ? s.night === n.run : !s.launched || !n.started || new Date(n.started) >= new Date(s.launched));
+// A /deps night is no step's: a script starts it, beside the conductor's nights.
+const ran = (s, n) => !n.deps && s.repo === n.repo && (s.night ? s.night === n.run : !s.launched || !n.started || new Date(n.started) >= new Date(s.launched));
 const begun = (step, at) => [[step?.id, startedAt(at)].filter(Boolean).join(" · "), at && `Ночь начата ${day(at)}`];
 // The card of a night that is launched and has not written its first word.
-function startingPart(s) {
+function startingPart(s, updates) {
   const box = el("section", "repo");
-  box.append(...headOf(s.repo, begun(s, s.launched)), el("p", "dim", "ночь начинается, задач ещё нет"));
+  box.append(...headOf(s.repo, begun(s, s.launched)), el("p", "dim", "ночь начинается, задач ещё нет"), ...updatesIn(updates));
   return box;
+}
+// What an open /deps night has done about each pull request of Dependabot's, by the state `read_bumps.py` gave it, and which
+// of them it is done with. Amber is where a person is to act.
+const BUMPED = { merged: ["✓", "ok", "слит"], repaired: ["✓", "ok", "обновлено починкой"], handed: ["↷", "dim", "передан в harness"], closed: ["⊘", "dim", "закрыт без слияния"],
+  person: ["?", "wait", "нужен человек"], repair: ["●", "run", "чинит агент"], prepare: ["●", "run", "готовит агент"], given: ["↷", "dim", "починка передана ночи"],
+  rerun: ["⟳", "run", "проверки не прошли, запущены снова"], checks: ["⟳", "run", "проверки идут"], rebase: ["⏳", "dim", "ждёт rebase от Dependabot"],
+  young: ["◷", "dim", "версия слишком новая, ждёт следующих ночей"], waits: ["⏳", "dim", "ждёт"], new: ["○", "dim", "ещё не разобран"] };
+const LANDED = ["merged", "repaired", "handed", "closed"];
+function bumpLine(n, { number, title, url, state, why, issue }) {
+  const [sign, cls, word] = BUMPED[state] ?? BUMPED.waits, line = el("div", "line"), said = el("span", "dim", ` · ${word}`), own = `bump/${n.repo}/${n.run}/${number}`;
+  const way = (text, to, key) => { if (!to) return text; const a = leads(text, to); a.dataset.key = key; return a; };
+  if (issue) said.append(", ", way(`#${issue.number}`, issue.url, `${own}/issue`));
+  said.title = why; line.append(sketch("span", cls, sign), " ", way(`PR #${number}`, url, own), ` ${title}`, said); return line;
+}
+// The open /deps nights of one repository, two where one goes on with a repair of the other, under the card they stand in: a
+// line that names them, each pull request, and the repairs as any group of a night.
+function updatesIn(nights) {
+  if (!nights.length) return [];
+  const head = el("p", "dim", ["Обновления зависимостей", startedAt(nights[0].started)].filter(Boolean).join(" · ")), rows = el("div", "traced led-by"), key = `bumps/${nights[0].repo}/${nights[0].run}`;
+  const lines = over => nights.flatMap(n => n.deps.filter(b => LANDED.includes(b.state) === over).map(b => bumpLine(n, b))), past = lines(true);
+  const groups = nights.flatMap(n => n.groups.map(g => [n, g])).sort(([, a], [, b]) => groupRank(a) - groupRank(b)), over = ([, g]) => FINISHED.includes(g.status), cards = some => some.map(([n, g]) => groupTask(n, g));
+  rows.append(...lines(false), ...folded(key, past));
+  if (!lines(false).length && !past.length && !groups.length) rows.append("pull request'ы ещё не прочитаны");
+  return [head, rows, ...cards(groups.filter(g => !over(g))), ...folded(`${key}/groups`, cards(groups.filter(over)), `Починок закончено: ${groups.filter(over).length}`)];
+}
+// The card of a repository that has a /deps night open and no other.
+function updatesPart(nights) {
+  const box = el("section", "repo"); box.append(...headOf(nights[0].repo, ["", ""]), ...updatesIn(nights)); return box;
 }
 // What has not begun, under the cards: the nights in the queue, which start by themselves, the repositories on pause, the waits
 // for a date and the other waits, a line each, with what each is held by in its tooltip. The wait that is a pause and nothing
@@ -254,20 +283,21 @@ function queueLines({ steps, questions }) {
     ...line(TASKS.date[3], open.filter(dated), s => `${s.repo ?? s.id} ${waits(s)}`, wait), ...line("ждут", open.filter(s => !dated(s)), waits, wait)];
 }
 
-function nightPart(n, about, step) {
+function nightPart(n, about, step, updates) {
   const box = el("section", n.open ? "repo" : "");
   // A sync a later one replaced and a group whose issues are closed wait on nobody, and go with what is finished.
   const over = n.groups.filter(g => [...FINISHED, "superseded", "unchanged", "shut"].includes(g.status)), finished = n.open ? over : [];
   const rest = n.groups.filter(g => !over.includes(g)).map(g => groupState(g)[2]);
-  box.append(...headOf(n.repo, n.open ? begun(step, n.started) : [ending(n.started, n.counts, rest, n.groups.length ? "всё сделано" : "")], n.open && n.counts, `night/${n.repo}/${n.run}`, about));
+  box.append(...headOf(n.repo, n.open ? begun(step, n.started) : [comma(n.deps && "обновления зависимостей", ending(n.started, n.counts, rest, n.groups.length ? "всё сделано" : ""))], n.open && n.counts, `night/${n.repo}/${n.run}`, about));
   // What is in work, then what waits for the owner, then the rest, and of each the newest above.
   const since = g => Date.parse(g.launched) || 0, cards = groups => [...groups].sort((a, b) => groupRank(a) - groupRank(b) || since(b) - since(a)).map(g => groupTask(n, g));
   box.append(...cards(n.groups.filter(g => !finished.includes(g))), ...folded(`finished/night/${n.repo}/${n.run}`, cards(finished)));
   if (!n.groups.length) box.append(el("p", "dim", "задач ещё нет"));
+  box.append(...updatesIn(updates));
   return box;
 }
 
 export {
   numbered, GRADES, graver, gradeOf, graded, marksOf, taskList, lateFor, resumes, conductPart, nightly, ran,
-  startingPart, queueLines, nightPart, setPlaces
+  startingPart, updatesPart, queueLines, nightPart, setPlaces
 };
