@@ -1161,14 +1161,17 @@ def judge(lang, text, touched=None):
 def fix(lang, text, touched=None):
     """The text with every list it can reshape in shape, and the findings left to a hand, a moved comment's among them.
 
-    Each pass takes the outermost lists that share no line, since a list moved moves what is in it.
+    Each pass takes the outermost lists that share no line, since a list moved moves what is in it. In a file taken
+    whole the lines touched are those of the lists `judge` names, so that one it accepts stays as it was.
     """
     before = said(lang, text)
+    if touched is None:
+        touched = frozenset().union(*(each.lines for each in judge(lang, text)))
     # By their place among the tokens, which no fix changes.
     displaced = set()
     while True:
         source = Source(lang, text)
-        found = [f for f in source.findings() if touched is None or f.lines & touched]
+        found = [f for f in source.findings() if f.lines & touched]
         edits, taken = [], 0
         for finding in map(source.opened, found):
             shape = finding.shape
@@ -1183,8 +1186,7 @@ def fix(lang, text, touched=None):
         fixed = _apply(text, edits)
         if said(lang, fixed) != before:
             raise Unreadable(f"a fix near line {found[0].line} would change more than blanks, so nothing is written")
-        if touched is not None:
-            touched = _moved(touched, text, fixed)
+        touched = _moved(touched, text, fixed)
         text = fixed
 
 
