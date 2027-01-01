@@ -17,8 +17,11 @@ from typing import NamedTuple
 VERSION_FILE = ".harness/python-version"
 # The version being left. A sync brings the new one to a target whose own files still name the old.
 BEFORE_FILE = ".harness/python-version-before"
-# History says what was true when it was written: decision records, changelogs, archived plans.
-HISTORY = re.compile(r"(?i)(?:^|/)(?:docs/superpowers|adrs?|archive)/|(?:^|/)changelog(?:[^/]*\.(?:md|rst|txt))?$")
+# History says what was true when it was written: decision records, changelogs, archived plans, a dated baseline with
+# its commands as they ran, and recorded reviews, which quote the files of their day.
+HISTORY = re.compile(
+    r"(?i)(?:^|/)(?:docs/superpowers|adrs?|archive)/"
+    r"|(?:^|/)(?:changelog(?:[^/]*\.(?:md|rst|txt))?|baseline-\d{4}-\d{2}(?:-\d{2})?\.md|reviews\.json)$")
 # A suite's literals are its cases, and some name another version on purpose.
 SUITE = re.compile(r"(?:^|/)test_[^/]*\.py$")
 WORKFLOW = re.compile(r"(?:^|/)(?:\.github/.*|action)\.ya?ml$")

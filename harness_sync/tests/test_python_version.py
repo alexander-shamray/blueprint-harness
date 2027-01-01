@@ -12,8 +12,8 @@ sys.path.insert(0, str(ROOT / "payload/.github/python-version-gate"))
 
 import python_version_gate as gate  # noqa: E402  (the payload's copy, put on the path above)
 
-# This repository's own history: what was taken from backend, and the baseline's commands as they ran.
-HISTORY = {"IMPORT.md", "docs/baseline-2026-11.md"}
+# This repository's own history, which the gate does not know for one: what was taken from backend.
+HISTORY = {"IMPORT.md"}
 
 
 class ThisRepositoryTests(unittest.TestCase):
