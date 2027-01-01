@@ -2574,7 +2574,10 @@ the change's own, by the steps GitHub records and a list read from `main`, nor a
 third on one head
 (`docs/commands/ship.md`, *Step 6: the runner*). A rerun runs the same commit
 again, so it can turn no red the change made into a green one but a flaky
-test's, which is why a failed test is never rerun.
+test's, which is why a failed test is never rerun. The one exception is a job
+GitHub's annotation says was cut off at its time limit, once a head. Accepted: a
+test that hangs only at times is cut off so too, and that one rerun can turn it
+green.
 
 **A reader of pull requests is granted by its whole command line.** `Bash(py
 -3.14 .claude/scripts/sync_pr.py:*)` admits `list`, `verify <n>`, `review-diff

@@ -1,6 +1,7 @@
 """pr-checks.sh --rerun: a head red for the runner or the network alone is rerun, twice at most, and no other red is; a
 cause that recurs becomes an issue. Over test_pr_checks.py's stub `gh`, which here answers for each rerun:
 `RUNS.r<n>.json` and `JOBS.<id>.r<n>.json` are what GitHub shows once the n-th was asked for, steps included.
+`NOTES.<job>.json` is a job's annotations, refused where there is none, and `ALL.<id>.json` a run's jobs of every attempt.
 """
 
 import json
@@ -19,6 +20,10 @@ RERUNS = GH_STUB + r"""n=$(cat "$STUB_DIR/reruns" 2> /dev/null || echo 0)
 case "$1 $2" in
   "api repos/"*"/attempts/"*) echo "$*" >> "$STUB_CALLS"; cat "$STUB_DIR/ATTEMPT.${2##*/}"; exit ;;
   "api repos/"*"/pulls/7/files"*) echo "$*" >> "$STUB_CALLS"; cat "$STUB_DIR/FILES"; exit ;;
+  "api repos/"*"/check-runs/"*"/annotations"*) id="${2#*/check-runs/}"; at="$STUB_DIR/NOTES.${id%%/*}.json"
+    [ ! -e "$at" ] || { echo "$*" >> "$STUB_CALLS"; cat "$at"; exit; } ;;
+  "api repos/"*"/actions/runs/"*"/jobs?filter=all"*) echo "$*" >> "$STUB_CALLS"; id="${2#*/actions/runs/}"
+    cat "$STUB_DIR/ALL.${id%%/*}.json"; exit ;;
   "api repos/"*"/actions/runs/"*"/jobs"*) id="${2#*/actions/runs/}"; at="$STUB_DIR/JOBS.${id%%/*}.r$n.json"
     [ ! -e "$at" ] || { echo "$*" >> "$STUB_CALLS"; cat "$at"; exit; } ;;
   "api repos/"*"/actions/runs?"*)
@@ -546,6 +551,97 @@ class TheChangesRedIsNot(Reruns):
         self.refused([DOWNLOAD])
         self.after(1, [red_run(2, "success")], {1: [GREEN]})
         self.assertEqual(0, self.rerun([ended(steps=[step("Set up job", "cancelled")])]).returncode)
+
+
+class AJobCutOffAtItsTimeLimit(Reruns):
+    """A slow machine is stopped at whatever step it has come to, so GitHub's annotation tells it and not the step."""
+
+    LIMIT = "The job has exceeded the maximum execution time of 45m0s"
+    STOPPED = "The operation was canceled."
+    SECOND = "build is cut off at its time limit, the second cut on this head after "
+
+    def cut(self, job_id=200, name="build", said=LIMIT, attempt=1, steps=()):
+        """A job cancelled in its build, as blueprint-backend's 164635404481 was, and GitHub's two annotations of one."""
+        if said:
+            self.put(f"NOTES.{job_id}", [{"message": text} for text in (said, self.STOPPED)])
+        steps = steps or [step("Set up job"), step("Build", "cancelled"), step("Run the suite", "skipped")]
+        return {**ended(name, steps=steps, job_id=job_id), "run_attempt": attempt}
+
+    def refused(self, why, jobs, **more):
+        r = self.rerun(jobs, **more)
+        self.assertEqual((1, []), (r.returncode, self.started()), r.stderr)
+        self.assertIn(f"the red is the change's to answer: {why}", r.stderr)
+        return r
+
+    def test_the_first_is_rerun_and_written_down_as_a_cut_that_counts_toward_no_cause(self):
+        self.after(1, [red_run(2, "success")], {1: [GREEN]})
+        r = self.rerun([self.cut()])
+        self.assertEqual(0, r.returncode, r.stderr)
+        self.assertEqual(["run rerun 1 --repo acme/widgets --failed"], self.started())
+        said = "- build cut off at its time limit in `Build`, https://github.com/acme/widgets/actions/runs/1"
+        self.assertIn(said, self.called())
+        self.assertNotIn("--label bug", self.called(), "a change that hangs would file a runner's cause")
+
+    def test_one_a_person_or_a_newer_run_cancelled_is_the_changes(self):
+        for said in (self.STOPPED, "Canceling since a higher priority waiting request for ci-7 exists"):
+            with self.subTest(said):
+                self.refused("build is cancelled at a step of its own\n", [self.cut(said=said)])
+        self.refused(
+            "stopped is cancelled at a step of its own\n",
+            [self.cut(), self.cut(201, "stopped", self.STOPPED)])
+
+    def test_a_token_that_may_not_read_the_annotation_leaves_it_the_changes_and_says_so(self):
+        self.refused(
+            "build is cancelled at a step of its own, and this token may not read whether its time limit did it",
+            [self.cut(said=None)])
+
+    def test_an_annotation_read_that_fails_is_no_verdict(self):
+        jobs = [self.cut()]
+        self.put("NOTES.200", "<html>")
+        r = self.rerun(jobs, PR_CHECKS_FAILED_READS="2")
+        self.assertEqual((3, []), (r.returncode, self.started()), r.stderr)
+        self.assertIn("the annotations of job 200 did not arrive as the JSON expected", r.stderr)
+
+    def test_a_step_that_failed_before_the_cut_is_the_changes_and_asks_nothing_more(self):
+        steps = [step("Lint", "failure"), step("Build", "cancelled")]
+        self.refused("build is cancelled at a step of its own\n", [self.cut(steps=steps)])
+        self.assertNotIn("annotations", self.called())
+
+    def test_a_change_that_hangs_is_handed_back_after_one_more_run(self):
+        self.tried(time.time() - 2000)
+        first, second = self.cut(), self.cut(300, attempt=2)
+        self.after(1, [red_run(2)], {1: [second]})
+        self.put("ALL.1", page("jobs", [first, second]))
+        r = self.rerun([first])
+        self.assertEqual((1, 1), (r.returncode, len(self.started())), r.stderr)
+        self.assertIn(f"the red is the change's to answer: {self.SECOND}build\n", r.stderr)
+
+    def test_a_cut_of_another_job_or_of_a_run_a_newer_replaced_is_before_it_too(self):
+        now = self.cut(300, attempt=2)
+        self.put("ALL.1", page("jobs", [self.cut(name="e2e"), now]))
+        self.refused(f"{self.SECOND}e2e\n", [now], runs=[red_run(2)])
+        now = self.cut(300)
+        self.put("ALL.3", page("jobs", [self.cut(name="e2e")]))
+        for attempt, conclusion in ((1, "cancelled"), (2, "success")):
+            with self.subTest(conclusion):
+                old = {**red_run(attempt, conclusion), "id": 3, "run_number": 0}
+                self.refused(f"{self.SECOND}e2e\n", [now], runs=[red_run(), old])
+
+    def test_what_else_stopped_an_earlier_attempt_leaves_the_cut_the_first_within_the_heads_tries(self):
+        now = time.time()
+        cut = self.cut(300, attempt=3)
+        for earlier in (DOWNLOAD, RED_TEST, self.cut(said=self.STOPPED)):
+            with self.subTest(earlier["name"]):
+                self.put("ALL.1", page("jobs", [{**earlier, "run_attempt": 1}, cut]))
+                self.tried(now - 4000, now - 2000)
+                r = self.rerun([cut], runs=[red_run(3)])
+                self.assertEqual((9, []), (r.returncode, self.started()), r.stderr)
+                self.assertRegex(r.stderr, rf"(?m)^runner: build cut off at its time limit in `Build`, .* of {SHA}$")
+
+    def test_two_cut_at_once_are_one_first_cut(self):
+        self.after(1, [red_run(2, "success")], {1: [GREEN]})
+        r = self.rerun([self.cut(), self.cut(201, "e2e")])
+        self.assertEqual((0, 1), (r.returncode, len(self.started())), r.stderr)
 
 
 class TwoAHeadWhoeverAsks(Reruns):
