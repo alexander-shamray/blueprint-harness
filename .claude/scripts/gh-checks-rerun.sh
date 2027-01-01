@@ -32,6 +32,12 @@ RERUN_JUDGE='def failing: . == "failure" or . == "timed_out" or . == "cancelled"
              and all($steps[]; .conclusion != "failure" and .conclusion != "timed_out" or runners($named))
         then $ended.name else null end)};'
 
+# `reached($named)` is the step a cancelled job of the change's was at, or null where a step of its own failed too. Only
+# such a job may have been cut off at its time limit, where a slow machine stops at whatever step it has come to.
+RERUN_REACHED='def reached($named): [.steps[]?] as $steps
+  | if .conclusion == "cancelled" and all($steps[]; .conclusion != "failure" and .conclusion != "timed_out" or runners($named))
+    then first($steps[] | select(.conclusion == "cancelled" or .conclusion == null) | .name) // null else null end;'
+
 # `runner_steps`: GitHub's own steps and the target's, read from `main`, so a pull request names none for itself.
 runner_steps() {
   local named
@@ -71,10 +77,71 @@ tries_made() {
                                              else . end) | .n' | tr -d '\r'
 }
 
+# `cut_off <repo> <job>`: whether GitHub's annotation says the job ran past its time limit. 1 is a job a person or a newer
+# run cancelled, 4 a token that may not read it, as a fine-grained one in a private repository, and 3 a failed read.
+cut_off() {
+  local rows refusal rc=0
+  refusal=$(mktemp)
+  rows=$(gh_read api "repos/$1/check-runs/$2/annotations?per_page=100" --paginate 2> "$refusal") || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    if token_refused "$refusal"; then rc=4; else
+      cat "$refusal" >&2
+      echo "cannot read the annotations of job $2" >&2
+      rc=3
+    fi
+  fi
+  rm -f -- "${refusal:?}"
+  [ "$rc" -eq 0 ] || return "$rc"
+  printf '%s\n' "$rows" | jq -es 'add | any(.[]; .message | startswith("The job has exceeded the maximum execution time of "))' \
+    > /dev/null 2>&1 || rc=$?
+  [ "$rc" -le 1 ] || { echo "the annotations of job $2 did not arrive as the JSON expected" >&2; return 3; }
+  return "$rc"
+}
+
+# `cuts_why <repo> <runs> <red runs> <named>`: why a job marked `cut` is the change's: it was not cut off at its time
+# limit, or a job of an earlier attempt or a replaced run of this head was before it. Nothing where each is the first.
+cuts_why() {
+  local repo="$1" id name="" cut="" run jobs earlier rc
+  while IFS=$'\t' read -r id name; do
+    rc=0
+    cut_off "$repo" "$id" || rc=$?
+    case "$rc" in
+      0) cut="$name" ;;
+      1) echo "$name is cancelled at a step of its own"; return 0 ;;
+      4) echo "$name is cancelled at a step of its own, and this token may not read whether its time limit did it"
+        return 0 ;;
+      *) return 3 ;;
+    esac
+  done < <(printf '%s' "$3" | jq -r '.jobs[] | select(.cut) | [.cut, .name] | @tsv' | tr -d '\r')
+  [ -n "$cut" ] || return 0
+  while read -r run; do
+    id=$(printf '%s\n' "$run" | jq .id | tr -d '\r')
+    jobs=$(gh_read api "repos/$repo/actions/runs/$id/jobs?filter=all&per_page=100" --paginate) ||
+      { echo "cannot read the earlier jobs of run $id" >&2; return 3; }
+    earlier=$(printf '%s\n' "$jobs" | jq -rs --argjson run "$run" --argjson named "$4" "$RERUN_JUDGE$RERUN_REACHED"'
+      if length == 0 or .[0].total_count != ([.[].jobs[]] | length) then error("cut") else . end
+      | .[].jobs[] | select(($run.kept | not) or .run_attempt < $run.attempt)
+      | select(judged($named).step == null and reached($named) != null) | [.id, .name] | @tsv' 2> /dev/null |
+      tr -d '\r') || { echo "the earlier jobs of run $id did not arrive whole, as the JSON expected" >&2; return 3; }
+    while IFS=$'\t' read -r id name; do
+      [ -n "$id" ] || continue
+      rc=0
+      cut_off "$repo" "$id" || rc=$?
+      case "$rc" in
+        0) echo "$cut is cut off at its time limit, the second cut on this head after $name"; return 0 ;;
+        1) ;;
+        *) return 3 ;;
+      esac
+    done < <(printf '%s\n' "$earlier")
+  done < <(printf '%s\n' "$2" | jq -c "$ACTIONS_KNOWN"'.[]
+             | select(.attempt > 1 or ((.kept or (.state | passing)) | not))' | tr -d '\r')
+}
+
 # `red_of <repo> <pr> <oid> <runs> <checks>`: the red runs of the head that are over, as `[{id, name, url, state, jobs}]`, every job of
 # them the runner's; or 1 with a line on stderr naming what is the change's, and 3 a read that failed. One red of the
 # change's own is enough, since that head stays red whatever is rerun. A run still going is no red for its workflow
-# being edited: only a red step of a job of it is, and the callers wait for the rest.
+# being edited: only a red step of a job of it is, and the callers wait for the rest. A job with `cut` was cut off at its
+# time limit, the first on this head, and `step` is where it stood.
 red_of() {
   local repo="$1" pr="$2" runs="$4" checks="$5" named files id jobs one all="" why
   named=$(runner_steps) || return 3
@@ -89,10 +156,12 @@ red_of() {
     # The files on stdin, since a wide pull request's are longer than Windows lets one argument be.
     one=$(printf '%s\n%s\n' "$files" "$jobs" | jq -cs --argjson named "$named" \
             --argjson run "$(printf '%s\n' "$runs" | jq -c --argjson id "$id" '.[] | select(.id == $id)')" \
-            "$ACTIONS_KNOWN$RERUN_JUDGE"'
+            "$ACTIONS_KNOWN$RERUN_JUDGE$RERUN_REACHED"'
       .[0] as $files | .[1:]
       | if length == 0 or .[0].total_count != ([.[].jobs[]] | length) then error("cut") else . end
-      | [.[].jobs[] | select(settled | . != "pending" and (passing | not)) | judged($named)] as $jobs
+      | [.[].jobs[] | select(settled | . != "pending" and (passing | not)) | . as $job | judged($named)
+         | if .step == null then ($job | reached($named)) as $at
+             | if $at == null then . else . + {step: $at, cut: $job.id} end else . end] as $jobs
       | $run + {jobs: $jobs, why:
           (([$files[] | . as $file | select($run.path == $file or any($run.called[]; endswith("/" + $file)))] | first)
              as $edited
@@ -111,6 +180,8 @@ red_of() {
         | select(.name as $name | any($answered[]; . == $name) | not)
         | select((.url // "") as $url | $url != "" and any($runs[]; .url == $url) | not) | "\(.name) is \(.state), and no failed job is it"])
     | first // empty' | tr -d '\r')
+  # Last, since it asks GitHub more, which a red already known to be the change's has no use for.
+  [ -n "$why" ] || why=$(cuts_why "$repo" "$runs" "$all" "$named") || return 3
   [ -z "$why" ] || { echo "the red is the change's to answer: $why" >&2; return 1; }
   printf '%s' "$all" | jq -cs 'map(select(.state != "pending"))'
 }
@@ -118,7 +189,7 @@ red_of() {
 # `rerun_said <red>`: one line a red job, for the tracker and for the reason a session ends on.
 rerun_said() {
   printf '%s\n' "$1" | jq -r '.[] | . as $run | .jobs[]
-    | "\(.name | gsub("[`\\s]+"; " ")) \(.conclusion) at `\(.step | gsub("[`\\s]+"; " "))`, \($run.url)"' | tr -d '\r'
+    | "\(.name | gsub("[`\\s]+"; " ")) \(if .cut then "cut off at its time limit in" else "\(.conclusion) at" end) `\(.step | gsub("[`\\s]+"; " "))`, \($run.url)"' | tr -d '\r'
 }
 
 # `whose_red <repo> <pr> <oid> <checks>`: whose a red head is, with nothing rerun: 9 the runner's, on a line opening
@@ -148,12 +219,14 @@ flaky_tracker() {
 # `cause_issue <repo> <red>`: the number of the open issue on a step the red jobs ended at, filed here at `high` once
 # RECURS_TIMES reruns of a day met it since such an issue last closed; nothing where there is none. The tracker's own
 # comments are the count. Comments and issues are the owner's alone, since anyone may write either on a public
-# repository, and its issue form labels theirs. A failed read or filing is said and costs the wait nothing.
+# repository, and its issue form labels theirs. A failed read or filing is said and costs the wait nothing. A job cut off
+# at its time limit names no cause: the step is where it happened to stand, and a change that hangs looks the same once.
 cause_issue() {
   local repo="$1" red="$2" steps step open closed tracker="" since met said url
   # A bracket range in =~ follows the locale (docs/harness/pitfalls.md).
   local LC_ALL=C
-  steps=$(printf '%s\n' "$red" | jq -r '[.[].jobs[].step | gsub("[`\\s]+"; " ")] | unique[]' | tr -d '\r')
+  steps=$(printf '%s\n' "$red" | jq -r '[.[].jobs[] | select(.cut | not) | .step | gsub("[`\\s]+"; " ")] | unique[]' | tr -d '\r')
+  [ -n "$steps" ] || return 0
   open=$(gh_read issue list --repo "$repo" --state open --label bug --limit 1000 --json number,title,author) &&
     [ "$(printf '%s\n' "$open" | jq length | tr -d '\r')" -lt 1000 ] ||
     { echo "the open bugs could not be read whole, so no recurring cause was looked for" >&2; return 0; }
@@ -206,7 +279,7 @@ rerun_track() {
   local number text
   number=$(flaky_tracker "$1") || number=""
   [ -n "$number" ] || { echo "no flaky tests tracker is open to write the rerun on" >&2; return 0; }
-  text="Rerun $4 of $RERUN_TRIES for pull request #$2 at ${3:0:7}, by \`/ship\`: each failure below is the runner's or the network's, by the steps GitHub records.
+  text="Rerun $4 of $RERUN_TRIES for pull request #$2 at ${3:0:7}, by \`/ship\`: each failure below is the runner's or the network's, by the steps GitHub records, or a job's first cut at its time limit on this head.
 
 $(rerun_said "$5" | sed 's/^/- /')"
   # Sourced here, since what else sources this file publishes nothing.

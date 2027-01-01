@@ -1773,6 +1773,23 @@ leaves the job red with no step failed, that step `in_progress` and the rest
 the one the job ended at, judged by the same names, so a test cut off so stays
 the change's.
 
+**A job cut off at its time limit is rerun once a head.** A slow machine is
+stopped at whatever step it has come to, most often a build or a test, so the
+step says nothing of whose the red is: on 2027-01-01 a job that takes 14 to 21
+minutes was cancelled at 45, its steps up to twelve times as slow as the run
+before (blueprint-harness#1881). GitHub marks it `cancelled`, as it does one
+that a person or a newer run ended, and tells the two apart only in the job's
+annotation `The job has exceeded the maximum execution time of …`. So the first
+such cut on a head is rerun within its two tries, unless a step of the job had
+failed before. Jobs cut in the head's current attempts count as that one first
+cut, however many. A cut that follows one in an earlier attempt or a replaced
+run of that head is the change's, whichever job either cut, and the line calls
+it the second: a change that really hangs is handed back after one more run.
+A cut counts toward no recurring cause, since a
+change that hangs looks the same once. **A fine-grained token may not read an
+annotation in a private repository**; there the job stays the change's, as
+before, and the line says that nothing could tell.
+
 **One red of the change's own leaves the whole head alone.** It stays red
 whatever else is rerun, and a rerun would only delay the answer. So a red test
 beside a cancelled download is an exit 1 at once, as are a red status or
