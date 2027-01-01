@@ -685,7 +685,8 @@ goes on where one of three holds:
 - **`main` changed a workflow since**: a commit the head lacks changes a
   workflow file a red run came from, called ones of the repository included,
   whoever broke the check;
-- **the runner failed it**: every red job ended at a step of the runner's, by
+- **the runner failed it**: every red job ended at a step of the runner's or
+  was the head's first cut at its time limit, by
   the rule `/ship`'s own reruns take (`docs/commands/ship.md`, *Step 6: the
   runner*), and `main` holds a commit the head lacks, or the rebase would leave
   the same head with the same red. A hand-back opening `runner:` past its
