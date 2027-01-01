@@ -400,10 +400,10 @@ class TheApprovals(Workspace):
                 kind, said = self.decided(line)
                 self.assertEqual(("ask", told), (kind, said.rpartition(" | ")[2]))
 
-    def test_a_session_from_before_the_move_is_still_asked_and_a_third_version_is_refused(self):
+    def test_an_approval_under_another_python_version_is_refused(self):
         self.merge_asked(answered=None)
         line = f"approve-merge Q1 --run {self.run_name}"
-        for version, kind in ((cb.LEFT, "ask"), ("3.13", "deny")):
+        for version, kind in (("3.14", "ask"), ("3.12", "deny"), ("3.13", "deny")):
             with self.subTest(version=version):
                 self.assertEqual(kind, self.decided(f"py -{version} .claude/scripts/conduct_board.py {line}")[0])
 

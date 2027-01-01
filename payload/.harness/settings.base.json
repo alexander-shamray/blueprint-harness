@@ -57,10 +57,8 @@
     "ask": [
       "Bash(bash artifacts/handoff/*)",
       "Bash(py -3.14 artifacts/handoff/*)",
-      "Bash(py -3.12 artifacts/handoff/*)",
       "Bash(bash .claude/worktrees/*/artifacts/handoff/*)",
-      "Bash(py -3.14 .claude/worktrees/*/artifacts/handoff/*)",
-      "Bash(py -3.12 .claude/worktrees/*/artifacts/handoff/*)"
+      "Bash(py -3.14 .claude/worktrees/*/artifacts/handoff/*)"
     ]
   },
   "hooks": {

@@ -25,21 +25,7 @@ class ThisRepositoryTests(unittest.TestCase):
 
     def test_no_file_names_another_version(self) -> None:
         version = gate.expected(ROOT / "payload")
-        self.assertEqual(
-            [],
-            [place for place in self.places if place.version != version
-             and (place.path, place.line) not in self.asked_of_the_version_being_left()])
-
-    def asked_of_the_version_being_left(self) -> set[tuple[str, int]]:
-        """The `ask` rules for a hand-back script under the old version, which a session launched before the sync still
-        spells: without them its script would run with no prompt."""
-        path, old = "payload/.harness/settings.base.json", gate.before(ROOT / "payload")
-        lines = (ROOT / path).read_text(encoding="utf-8").splitlines()
-        rules = {f"Bash(py -{old} {under}artifacts/handoff/*)" for under in ("", ".claude/worktrees/*/")}
-        return {(path, at) for at, line in enumerate(lines, 1) if old and line.strip().strip('",') in rules}
-
-    def test_the_version_being_left_still_asks_before_a_hand_back_script(self) -> None:
-        self.assertEqual(2 if gate.before(ROOT / "payload") else 0, len(self.asked_of_the_version_being_left()))
+        self.assertEqual([], [place for place in self.places if place.version != version])
 
     def test_the_gate_reads_every_kind_of_file_that_names_one(self) -> None:
         # Its subject, not its findings: a kind that dropped out of the scan would pass every run.

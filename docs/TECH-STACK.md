@@ -207,8 +207,8 @@ What each gate claims is [`FEATURES.md`](FEATURES.md)'s, *Gates*.
   open. The setup and Python version gates run the head's copy
   ([`gates.yml`](../payload/.github/workflows/gates.yml)).
 - **One Python version, held by a gate**: `.harness/python-version` names it, so
-  moving it lists every place the gate reads that is still on the old one, and
-  a second file lets a target's own files follow after the sync
+  moving it lists every place the gate reads that is still on the old one. The
+  move to 3.14 passed both versions until each target's own files had followed
   ([`python_version_gate.py`](../payload/.github/python-version-gate/python_version_gate.py)).
 - **One job, many verdicts**: the cheap gates share a job and each posts a
   commit status of its own, since a job is billed by the whole minute (same
