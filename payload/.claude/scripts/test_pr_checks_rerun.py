@@ -284,6 +284,47 @@ class ARerunIsWrittenDownAndHeldToItsOwnRun(ARerunThatTurnsGreen):
             self.assertEqual((1, []), (r.returncode, self.started()))
 
 
+class AnEditedWorkflowsRunStillGoing(Reruns):
+    """A pull request edits one workflow, whose run has not ended as the runner fails another's."""
+
+    EDITED = ".github/workflows/emulator.yml"
+
+    def setUp(self):
+        super().setUp()
+        self.files(self.EDITED)
+
+    def edited(self, conclusion):
+        over = {**red_run(run_id=2, workflow=11, conclusion=conclusion), "path": self.EDITED}
+        return over if conclusion else {**over, "status": "in_progress"}
+
+    def both(self, conclusion, jobs, flag="--rerun"):
+        """The edited one goes on through the watch's first pass, which lists the runs twice, and then ends so."""
+        for listing in (1, 2):
+            self.put(f"RUNS.{listing}", page("workflow_runs", [red_run(), self.edited(None)]))
+        return self.rerun({1: [DOWNLOAD], 2: jobs}, runs=[red_run(), self.edited(conclusion)], flag=flag)
+
+    def test_it_is_waited_for_and_the_runners_red_is_then_rerun(self):
+        self.after(1, [red_run(2, "success"), self.edited("success")], {1: [GREEN], 2: [GREEN]})
+        r = self.both("success", [GREEN])
+        self.assertEqual(0, r.returncode, r.stderr)
+        self.assertEqual(["run rerun 1 --repo acme/widgets --failed"], self.started())
+        self.assertGreater(self.passes(), 2, "the rerun waited for the edited workflow's run to end")
+
+    def test_its_own_red_once_over_is_the_changes(self):
+        r = self.both("failure", [DOWNLOAD])
+        self.assertEqual(1, r.returncode, r.stderr)
+        self.assertEqual([], self.started())
+        self.assertIn(
+            f"the red is the change's to answer: the pull request changes its workflow, {self.EDITED}",
+            r.stderr)
+        self.assertGreater(self.passes(), 2, "no answer came before its run had ended")
+
+    def test_a_single_reading_says_pending_and_blames_nobody(self):
+        r = self.both("success", [GREEN], flag="--whose")
+        self.assertEqual(8, r.returncode, r.stderr)
+        self.assertNotIn("the change's to answer", r.stderr)
+
+
 class WhoseARedIs(Reruns):
     CI, CALLED = ".github/workflows/ci.yml", ".github/workflows/lint.yml"
 
