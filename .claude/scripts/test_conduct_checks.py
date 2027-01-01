@@ -10,7 +10,6 @@ import os
 import subprocess
 import unittest
 from datetime import timedelta
-from pathlib import Path
 from unittest import mock
 
 import conduct_board as cb
@@ -452,7 +451,7 @@ esac
 """ + RERUNS.removeprefix(GH_STUB),
             encoding="utf-8",
             newline="\n")
-        payload = Path(cc.__file__).resolve().parents[2] / "payload" / ".claude" / "scripts"
+        payload = conduct_run.RETRY_SCRIPT.parents[2] / ".claude" / "scripts"
         cut = {**ended("build", steps=[step("Set up job"), step("Build", "cancelled")], job_id=200), "run_attempt": 1}
         other = {**red_run(), "id": 2, "workflow_id": 2}
         self.rerun({1: [cut], 2: [RED_TEST]}, runs=[red_run(conclusion="cancelled"), other], flag="--watch")
