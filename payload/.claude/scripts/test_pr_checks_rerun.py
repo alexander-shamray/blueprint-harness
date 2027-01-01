@@ -622,8 +622,10 @@ class AJobCutOffAtItsTimeLimit(Reruns):
         self.refused(f"{self.SECOND}e2e\n", [now], runs=[red_run(2)])
         now = self.cut(300)
         self.put("ALL.3", page("jobs", [self.cut(name="e2e")]))
-        old = {**red_run(conclusion="cancelled"), "id": 3, "run_number": 0}
-        self.refused(f"{self.SECOND}e2e\n", [now], runs=[red_run(), old])
+        for attempt, conclusion in ((1, "cancelled"), (2, "success")):
+            with self.subTest(conclusion):
+                old = {**red_run(attempt, conclusion), "id": 3, "run_number": 0}
+                self.refused(f"{self.SECOND}e2e\n", [now], runs=[red_run(), old])
 
     def test_what_else_stopped_an_earlier_attempt_leaves_the_cut_the_first_within_the_heads_tries(self):
         now = time.time()
