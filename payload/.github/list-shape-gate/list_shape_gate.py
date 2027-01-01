@@ -784,8 +784,8 @@ class Source:
 
     # Judging
 
-    def findings(self, tail=True):
-        """Every list out of shape, in the file's order; with `tail`, what follows its closer counts in its width."""
+    def findings(self, tail):
+        """Every list out of shape, in the file's order; on the lines in `tail`, what follows a closer counts too."""
         found, wide = [], -1
         for shape in self.shapes:
             if self._left_alone(shape):
@@ -801,7 +801,7 @@ class Source:
             column = False
             if line == self.last_line(shape.close):
                 # Prettier decides the width of a line of TypeScript.
-                end = self._tail(shape.close) if tail else self.tokens[shape.close].end
+                end = self._tail(shape.close) if line in tail else self.tokens[shape.close].end
                 over = self.column(end) > WIDTH_LIMIT and self.lang != "ts"
                 if not over or shape.open < wide:
                     continue
@@ -1154,24 +1154,25 @@ def judge(lang, text, touched=None):
     The closers after a list count in the width of a touched line alone, as the comment gate counts them: a tree
     declared clean holds such lines from before they counted.
     """
-    found = Source(lang, text).findings(tail=touched is not None)
+    found = Source(lang, text).findings(tail=touched or frozenset())
     return [each for each in found if touched is None or each.lines & touched]
 
 
 def fix(lang, text, touched=None):
     """The text with every list it can reshape in shape, and the findings left to a hand, a moved comment's among them.
 
-    Each pass takes the outermost lists that share no line, since a list moved moves what is in it. In a file taken
-    whole the lines touched are those of the lists `judge` names, so that one it accepts stays as it was.
+    Each pass takes the outermost lists that share no line, since a list moved moves what is in it. A file taken whole
+    has the lines of the lists `judge` names touched, and the closers count on those the fix wrote alone.
     """
     before = said(lang, text)
+    tail = touched or frozenset()
     if touched is None:
         touched = frozenset().union(*(each.lines for each in judge(lang, text)))
     # By their place among the tokens, which no fix changes.
     displaced = set()
     while True:
         source = Source(lang, text)
-        found = [f for f in source.findings() if f.lines & touched]
+        found = [f for f in source.findings(tail) if f.lines & touched]
         edits, taken = [], 0
         for finding in map(source.opened, found):
             shape = finding.shape
@@ -1186,7 +1187,7 @@ def fix(lang, text, touched=None):
         fixed = _apply(text, edits)
         if said(lang, fixed) != before:
             raise Unreadable(f"a fix near line {found[0].line} would change more than blanks, so nothing is written")
-        touched = _moved(touched, text, fixed)
+        touched, tail = (_moved(lines, text, fixed) for lines in (touched, tail))
         text = fixed
 
 
