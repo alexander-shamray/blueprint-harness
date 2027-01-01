@@ -4184,6 +4184,8 @@ def wake(directory):
     # First, so a merge answered or withdrawn now is not asked, and its night is among those that start. A merge's reads
     # are the only ones made on what is left of GitHub's limit.
     merges = [] if gh_limit.met() else withdraw_merges(directory) + automerge_again(directory)
+    # Its pull request ended and its label is still on, so there is nothing to ask, and the next wake tries again.
+    stuck = {line.split(" ")[2] for line in merges if line.startswith("not withdrawn ")}
     if not stopped(directory):
         ask_stood(directory)
     read, held_up = None if stopped(directory) else reading(directory), None
@@ -4203,7 +4205,7 @@ def wake(directory):
                      for q in s["blocked_by"]}
             # One the owner put off was asked before, whatever its `ask` step waits for.
             for qid in _by_number({q for q in waiting if q not in early or questions[q].get("until")}):
-                if questions[qid]["asked"] is None and not put_off(questions[qid]):
+                if questions[qid]["asked"] is None and not put_off(questions[qid]) and qid not in stuck:
                     questions[qid]["asked"] = stamp()
                     lines.append(f"ask {qid}")
             for step in (s for s in due if s["kind"] == "wait" and not waiting & set(s["blocked_by"])):
@@ -4258,7 +4260,7 @@ def wake(directory):
     sent = said("the run viewer's answers", sent_lines, directory)
     said("the count of wakes", _count_wake, directory)
     # A run ends only on what was read: a line that could not be may have been one that keeps it open.
-    tail = [line for line in tail if line != "end"] if unread else tail
+    tail = [line for line in tail if line != "end"] if unread or stuck else tail
     lines = [*told, *merges, *sent, *red, *idle, *lines, *loops, *ask, *ready, *unread, *tail]
     try:
         _journal(directory, lines)
@@ -6305,9 +6307,9 @@ def prompts_line(directory):
         f", {unanswered} ended unanswered)" if unanswered else ")")
 
 
-def _approved(directory, qid, kind):
+def _approved(directory, qid, kind, check=None):
     """The `kind` question the owner approves: by the Allow at the prompt this command waited for, kept as the answer
-    where the question is still open, or by a yes given before."""
+    where the question is still open and `check` refuses nothing, or by a yes given before."""
     asked = load(directory, "questions.json").get(qid)
     if asked is None:
         raise Refusal(f"{qid} is no question of this run")
@@ -6316,6 +6318,8 @@ def _approved(directory, qid, kind):
     if asked.get("withdrawn"):
         raise Refusal(_over(qid, asked))
     if asked["answer"] is None:
+        if check:
+            check(asked)
         answer(directory, qid, "yes", by="prompt")
         return load(directory, "questions.json")[qid]
     if asked["answer"] != "yes":
@@ -6499,12 +6503,15 @@ def withdraw_merges(directory):
 
 def approve_merge(directory, qid):
     """Label the issue of the open, green pull request `qid` approved; the night that is to see the label."""
-    asked = _approved(directory, qid, "merge")
+    def still_open(asked):
+        state = _pr_state(reached(directory, asked["repo"]), asked["pr"])
+        if state != "OPEN":
+            raise Refusal(f"PR #{asked['pr']} is {state}, not open")
+    # Before the yes is kept too: one kept for a pull request that ended would stop `withdraw_merges` from ending it.
+    asked = _approved(directory, qid, "merge", still_open)
     repo, pr = reached(directory, asked["repo"]), str(asked["pr"])
     if asked.get("night") is None:
-        state = _pr_state(repo, pr)
-        if state != "OPEN":
-            raise Refusal(f"PR #{pr} is {state}, not open")
+        still_open(asked)
         code, out, err = _child([git_bash(), ".claude/scripts/pr-checks.sh", pr], repo.path)
         if code:
             raise Refusal(f"PR #{pr}'s checks are not green, pr-checks.sh exited {code}: {one_line(out or err, 200)}")
