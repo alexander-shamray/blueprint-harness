@@ -271,6 +271,13 @@ class CSharp(Shapes):
         split = f"Send(Of(\n    c,\n    new P\n    {{\n        A = {name}a,\n        B = 2\n    }}));\n"
         self.assertEqual((split, []), gate.fix("cs", wide, {3}))
 
+    def test_an_accepted_list_on_an_element_line_of_a_named_one_is_split_only_where_that_line_is_written(self):
+        inner = "Of(x, " + "y" * (gate.WIDTH_LIMIT - len("    Of(x, )")) + ")"
+        kept = f"Send(\n    a,\n    {inner});\n"
+        self.fixes("cs", f"Send(a,\n    {inner});\n", kept, "the arguments of `Send`")
+        split = kept.replace("Of(x, ", "Of(\n        x,\n        ")
+        self.fixes("cs", f"Send(a,\n  {inner});\n", split, "the arguments of `Send`")
+
     def test_a_tuple_that_ends_in_a_lambdas_block_has_its_closer_on_a_line_of_its_own(self):
         for opens in ("() =>", "delegate", "delegate (int x)"):
             with self.subTest(opens=opens):
