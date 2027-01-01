@@ -329,6 +329,13 @@ class TheApprovals(Workspace):
                 self.assertIn(f"- Q1 on {BACKEND}#7: Merge? Withdrawn: {why}.", report.splitlines())
                 self.assertFalse((self.root / "artifacts" / "conduct" / "open").exists())
 
+    def test_an_allow_for_a_pull_request_that_ended_keeps_no_yes(self):
+        self.merge_asked(answered=None)
+        for state in ("CLOSED", "MERGED"):
+            self.assertIn(f"PR #5 is {state}, not open", self.approve(state=state)[1])
+            self.assertIsNone(cb.load(self.run_dir, "questions.json")["Q1"]["answer"])
+        self.assertEqual([], self.calls)
+
     def test_a_merge_question_github_does_not_answer_for_stays_the_owners(self):
         self.merge_asked(answered=None)
         for state in ("OPEN", "", cb.Refusal("pr-state.sh 5 exited 1: error connecting to api.github.com")):
@@ -356,7 +363,10 @@ class TheApprovals(Workspace):
         for code, said in ((1, "not withdrawn Q1"), (0, "withdrawn Q1")):
             with self.subTest(code=code), mock.patch.object(cb, "path_which", lambda _: "gh"), \
                     mock.patch.object(cb, "_child", lambda argv, cwd: (code, "", "HTTP 403" if code else "")):
-                self.assertTrue(self.wake_reading("CLOSED")[0].startswith(said))
+                lines = self.wake_reading("CLOSED")
+                self.assertTrue(lines[0].startswith(said), lines)
+                self.assertNotIn("ask Q1", lines)
+                self.assertEqual(not code, "end" in lines)
                 self.assertEqual(not code, bool(cb.load(self.run_dir, "questions.json")["Q1"]["answered"]))
 
     def test_approve_merge_takes_an_open_question_and_refuses_a_no(self):

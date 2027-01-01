@@ -1939,8 +1939,10 @@ word of the owner's and brings a night that names it nothing, `approve-merge`
 refuses it, and its issue, where it still waits on the owner, is `unasked`
 again. A pull request GitHub does not answer for leaves its question open, and
 one that is open is the owner's as before. Where a label put on for the question
-cannot be taken off, the line is `not withdrawn …` and the question stays, since
-that label would approve the issue's next pull request unasked.
+cannot be taken off, the line is `not withdrawn …` and the question stays, sent
+to nobody, for the next `wake` to try again, since that label would approve the
+issue's next pull request unasked. For the same reason `approve-merge` reads the
+pull request before it keeps the owner's Allow as a `yes`.
 
 **The automerge setting answers a merge question in the owner's place.** In the
 run `20261208-202554` the owner answered a merge question and asked that the
