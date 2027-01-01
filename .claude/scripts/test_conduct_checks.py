@@ -15,10 +15,10 @@ from unittest import mock
 import conduct_board as cb
 import conduct_checks as cc
 import conduct_run
-from review_helpers import BASH
+from review_helpers import BASH, GH_STUB
 from test_conduct_board import ADMIN, BACKEND, Workspace, task_row
-from test_pr_checks import REFUSAL, SHA
-from test_pr_checks_rerun import DOWNLOAD, RED_TEST, Reruns, ended, red_run, step
+from test_pr_checks import REFUSAL, SHA, page
+from test_pr_checks_rerun import DOWNLOAD, RED_TEST, RERUNS, Reruns, ended, red_run, step
 
 HEAD, MOVED = "a" * 40, "b" * 40
 CRASHED = "container mssql-1 exited (139) before it was healthy"
@@ -392,7 +392,7 @@ class ARead(Checks):
 class TheJudge(Reruns):
     """`JUDGE` itself, over a stub `gh`: one run is judged by its own steps, whatever another run of the head did."""
 
-    def judge(self, number):
+    def judge(self, number, scripts=cc.SCRIPTS):
         env = {
             **os.environ,
             "PATH": str(self.bin) + os.pathsep + os.environ["PATH"],
@@ -402,7 +402,7 @@ class TheJudge(Reruns):
             "STUB_REFUSAL": REFUSAL,
             "GH_READ_PAUSES": ""}
         r = subprocess.run(
-            [BASH, "-c", cc.JUDGE, "judge", cc.SCRIPTS.as_posix(), "acme/widgets", "7", SHA, str(number)],
+            [BASH, "-c", cc.JUDGE, "judge", scripts.as_posix(), "acme/widgets", "7", SHA, str(number)],
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -439,6 +439,31 @@ class TheJudge(Reruns):
                 self.assertIn(said or "gates is failure at a step of its own", out if said else err)
         self.rerun([ended("gates", "failure", begun + left), RED_TEST], flag="--watch")
         self.assertEqual(1, self.judge(1)[0], "another job of the run failed at a step of its own")
+
+    def test_a_first_cut_at_the_time_limit_is_the_runners_and_a_second_on_the_head_the_changes(self):
+        # By the payload's library and a stub that knows these reads, since this root's copies are a sync behind.
+        (self.bin / "gh").write_text(
+            GH_STUB + """case "$1 $2" in
+  *"/check-runs/"*"/annotations"*) echo '[{"message": "The job has exceeded the maximum execution time of 45m0s"}]'
+    exit ;;
+  *"/actions/runs/"*"/jobs?filter=all"*) id="${2#*/actions/runs/}"; cat "$STUB_DIR/ALL.${id%%/*}.json"; exit ;;
+esac
+""" + RERUNS.removeprefix(GH_STUB),
+            encoding="utf-8",
+            newline="\n")
+        payload = cc.SCRIPTS.parents[1] / "payload" / ".claude" / "scripts"
+        cut = {**ended("build", steps=[step("Set up job"), step("Build", "cancelled")], job_id=200), "run_attempt": 1}
+        other = {**red_run(), "id": 2, "workflow_id": 2}
+        self.rerun({1: [cut], 2: [RED_TEST]}, runs=[red_run(conclusion="cancelled"), other], flag="--watch")
+        code, out, err = self.judge(1, payload)
+        self.assertEqual(0, code, err)
+        self.assertIn("build cut off at its time limit in `Build`, https://", out)
+        self.put("ALL.2", page("jobs", [{**cut, "name": "e2e", "id": 199}]))
+        runs = [red_run(conclusion="cancelled"), {**other, "run_attempt": 2, "conclusion": "success"}]
+        self.rerun({1: [cut], 2: [DOWNLOAD]}, runs=runs, flag="--watch")
+        code, out, err = self.judge(1, payload)
+        self.assertEqual((1, ""), (code, out))
+        self.assertIn("build is cut off at its time limit, the second cut on this head after e2e", err)
 
 
 if __name__ == "__main__":

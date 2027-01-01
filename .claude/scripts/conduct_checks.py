@@ -28,10 +28,10 @@ QUOTE = 12
 FULL_PAGE = 100
 TRACKER = "flaky tests tracker"
 SCRIPTS = Path(__file__).resolve().parent
-# `red_of` of the library /ship's own reruns judge by, asked of one run: its red jobs' lines where each ended at a step of
-# the runner's, exit 1 with why on stderr where one is the change's. Run in the pull request's checkout, whose config
-# names the steps that only fetch, by this checkout's copy, since another may be behind a sync. A job with no failed step
-# whose last has no end is the runner's here too: it was abandoned at the first step that has none.
+# `red_of` of the library /ship's own reruns judge by, asked of one run: exit 1 with why on stderr where a red job is the
+# change's. Run in the pull request's checkout, whose config names the steps that only fetch, by this checkout's copy. A
+# job with no failed step whose last has no end is the runner's here too: it was abandoned at the first that has none.
+# The other runs go in as passed: none is judged, and an earlier attempt of one still shows a cut at the time limit.
 JUDGE = """set -euo pipefail
 for part in gh-read-bound gh-checks-actions gh-checks-rerun; do . "$1/$part.sh"; done
 RERUN_JUDGE+='def by_steps($named): judged($named);
@@ -40,7 +40,7 @@ RERUN_JUDGE+='def by_steps($named): judged($named);
          and ($steps[-1] | has("completed_at") and .completed_at == null)
       then .conclusion = "abandoned" | .step = ([$steps[] | select(.completed_at == null)][0].name) else . end;'
 runs=$(head_runs "$2" "$4")
-one=$(printf '%s\\n' "$runs" | jq -c --argjson id "$5" 'map(select(.id == $id))')
+one=$(printf '%s\\n' "$runs" | jq -c --argjson id "$5" 'map(if .kept and .id != $id then .state = "success" else . end)')
 red=$(red_of "$2" "$3" "$4" "$one" '[]') || exit "$?"
 rerun_said "$red"
 """
