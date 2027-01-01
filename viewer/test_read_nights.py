@@ -7,9 +7,10 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
-from viewer import read_nights, read_pulls, read_resources, run_viewer as rv, test_read_graph
+from viewer import read_bumps, read_nights, read_pulls, read_resources, run_viewer as rv, test_read_graph
 from viewer.cases import OTHER, RUN, SESSION, Case, ListCase, brief, called, noon, said
 import conduct_board
+import deps_run
 import gh_limit
 from dispatch_board import Row
 from dispatch_run import project_slug
@@ -1456,7 +1457,7 @@ class DepsNightTests(ListCase):
             2: ("stale", "rebase", "asked Dependabot to rebase"),
             3: ("stale", "wait", "waiting for the rebase Dependabot was asked for"),
             4: ("pending", "wait", "its checks or its mergeability are not settled"),
-            5: ("red-first", "rerun", "reran the failed jobs"),
+            5: ("red-first", "rerun", "reran the failed jobs", "again"),
             6: ("pending", "wait", "its checks or its mergeability are not settled", "again"),
             7: ("red", "wait", "repair started: #40"),
             8: ("held", "wait", "preparation started: #41"),
@@ -1468,7 +1469,12 @@ class DepsNightTests(ListCase):
             14: ("red", "rebase", "repaired: asked Dependabot to rebase onto the fix of #44"),
             15: ("pending", "wait", "its checks or its mergeability are not settled"),
             16: ("red", "wait", "waiting for a free executor"),
-            18: ("held", "leave", "prepared, and #45 asks the owner")}
+            18: ("held", "leave", "prepared, and #45 asks the owner"),
+            19: ("held", "leave", "held by deps_hold: #46 holds its preparation and its question to the owner"),
+            20: ("red-first", "rerun", "no run of this head can be rerun: none", "never"),
+            21: ("pending", "wait", "red, and one of its failed checks is not settled on main", "never"),
+            22: ("pending", "wait", "red, and one of its failed checks is not settled on main", "again"),
+            23: ("held", "leave", "held by deps_hold: prepared once main is green: shop#1")}
         records = [
             ("running", 40, [7], {}),
             ("running", 41, [8], {"held": "p8"}),
@@ -1482,16 +1488,38 @@ class DepsNightTests(ListCase):
                 self.event(1, "pending", "wait", "its checks or its mergeability are not settled"),
                 *(self.event(pr, *event) for pr, event in told.items())],
             seen={"17": "chore(deps): bump p17"},
-            rerun=["again"],
+            rerun=["again", "never"],
             listed=[pr for pr in (*told, 17) if pr not in (1, 10, 14, 15)],
             repairs={f"c{issue}": {"state": state, "issue": issue, "prs": prs, **more} for state, issue, prs, more in records})
         self.assertEqual(
             {
-                1: "merged", 2: "rebase", 3: "rebase", 4: "checks", 5: "rerun", 6: "rerun", 7: "repair", 8: "prepare",
-                9: "given", 10: "handed", 11: "young", 12: "person", 13: "rebase", 14: "repaired", 15: "closed",
-                16: "waits", 17: "new", 18: "person"},
+                1: "merged",
+                2: "rebase",
+                3: "rebase",
+                4: "checks",
+                5: "rerun",
+                6: "rerun",
+                7: "repair",
+                8: "prepare",
+                9: "given",
+                10: "handed",
+                11: "young",
+                12: "person",
+                13: "rebase",
+                14: "repaired",
+                15: "closed",
+                16: "waits",
+                17: "new",
+                18: "person",
+                19: "person",
+                20: "waits",
+                21: "waits",
+                22: "rerun",
+                23: "waits"},
             self.states())
-        seventh = self.nights()[self.LATER]["deps"][6]
+        pulls = self.nights()[self.LATER]["deps"]
+        seventh = pulls[6]
+        self.assertEqual([45, 46], [pulls[at]["issue"]["number"] for at in (17, 18)])
         self.assertEqual(
             {
                 "number": 7,
@@ -1501,6 +1529,19 @@ class DepsNightTests(ListCase):
                 "why": "repair started: #40",
                 "issue": {"number": 40, "url": "https://github.com/own/shop/issues/40"}},
             seventh)
+
+    def test_the_words_it_reads_are_those_the_night_writes(self):
+        source = Path(deps_run.__file__).read_text(encoding="utf-8")
+        for said in (
+            "#{issue} asks the owner",
+            "#{number} holds its preparation and its question to the owner",
+            f'"{read_bumps.NOT_RERUN}"',
+            '"red, and one of its failed checks'
+        ):
+            with self.subTest(said):
+                self.assertIn(said, source)
+        for said in ("#4 asks the owner", "#4 holds its preparation and its question to the owner"):
+            self.assertEqual("4", read_bumps.ASKED.search(said)[1])
 
     def test_before_its_first_list_nothing_is_said_to_be_closed(self):
         self.noted(seen={"5": "bump p5"})
