@@ -1,5 +1,5 @@
 {
-  "harness_commit": "76bc11f97e9ed5accb6406239d7d83283844c892",
+  "harness_commit": "242db4ec6e744ed4e557e8abdcb6dbfc4549cc69",
   "files": {
     ".claude/agents/branch-reviewer.md": "34e95769be8ef8585f15763518ef057fb76904eb7bb812ff603f6fd9d99d7ed5",
     ".claude/agents/bug-auditor.md": "6219201313c10252798ff249570298f4de6ad6a66690f3dc40510fd76859b4d7",
@@ -259,8 +259,8 @@
     ".github/issue-form-gate/issue_form_gate.py": "444cb0561bd4b8f7dafd67f9b9282ed8b82add75b9327eaba42674451074045f",
     ".github/issue-form-gate/test_issue_form_gate.py": "299ff7b6cf6437067b34581bd84e88e32e5408e8093232fa12c79f3c12cabcdf",
     ".github/list-shape-gate/README.md": "369f1d07eb53521468da0828f2ade64c4203ceb0fa499ba012db9c8d0609ea25",
-    ".github/list-shape-gate/list_shape_gate.py": "55df8f1452f85d8f90dcef7eff06a028d020f0b905d6821c706932bab50bdfea",
-    ".github/list-shape-gate/test_list_shape_gate.py": "10e0c2f1bbca8cb220fed55ec6b656302235050d14acfaa2854cedc65753f889",
+    ".github/list-shape-gate/list_shape_gate.py": "46bb002e96747bfec327678edfe33ee30bdcb492b51f81c90577f765ff8dcefa",
+    ".github/list-shape-gate/test_list_shape_gate.py": "986769de8cfda4d2cfcdb025fdca31afb1b5896780924b92baa4b9fa7af30342",
     ".github/main-red/record.sh": "7fe5c0818939327f4fb1c7c53c5d9e5a232e0b05f5c98f5823c15c80c48184ca",
     ".github/main-red/retry.sh": "9e46ec0f74f53abeea48a572df6ee94a1cf30e4d6c05440da89d5d6b611e3620",
     ".github/plan-size-gate/README.md": "18fbddde7348ee71c50ca6917d6037ef0a0378db485bfe2002d93374b924a86b",
