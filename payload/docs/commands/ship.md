@@ -1781,9 +1781,11 @@ before (blueprint-harness#1881). GitHub marks it `cancelled`, as it does one
 that a person or a newer run ended, and tells the two apart only in the job's
 annotation `The job has exceeded the maximum execution time of …`. So the first
 such cut on a head is rerun within its two tries, unless a step of the job had
-failed before. A second is the change's, and the line says so, whichever job it
-cut and in whichever attempt or run of that head: a change that really hangs is
-handed back after one more run. A cut counts toward no recurring cause, since a
+failed before. Jobs cut in the head's current attempts count as that one first
+cut, however many. A cut that follows one in an earlier attempt or a replaced
+run of that head is the change's, whichever job either cut, and the line calls
+it the second: a change that really hangs is handed back after one more run.
+A cut counts toward no recurring cause, since a
 change that hangs looks the same once. **A fine-grained token may not read an
 annotation in a private repository**; there the job stays the change's, as
 before, and the line says that nothing could tell.
