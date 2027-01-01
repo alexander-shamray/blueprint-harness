@@ -267,9 +267,9 @@ class CSharp(Shapes):
         wide = f"Send(Of(\n    c,\n    new P {{ A = {name}a, B = 2 }}));\n"
         self.assertEqual([3], [found.line for found in gate.judge("cs", wide, {3})])
         # A file judged whole may hold such a line from before the closers counted.
-        self.assertEqual([], gate.judge("cs", wide))
+        self.keeps("cs", wide)
         split = f"Send(Of(\n    c,\n    new P\n    {{\n        A = {name}a,\n        B = 2\n    }}));\n"
-        self.assertEqual((split, []), gate.fix("cs", wide))
+        self.assertEqual((split, []), gate.fix("cs", wide, {3}))
 
     def test_a_tuple_that_ends_in_a_lambdas_block_has_its_closer_on_a_line_of_its_own(self):
         for opens in ("() =>", "delegate", "delegate (int x)"):
@@ -752,6 +752,21 @@ class Repository(unittest.TestCase):
         self.assertEqual(fixed, (self.top / "src/New.cs").read_bytes())
         self.assertTrue((self.top / "src/Old.cs").read_text().startswith("Send(a,\n"))
         self.assertIn("fixed 0 of", self.run_gate("--base", self.base, "--fix")[1])
+
+    def test_fix_leaves_a_clean_file_the_gate_accepts_as_it_was(self):
+        call = "Send(Of(a, b));\n"
+        wide = call.replace("b", "b" * (gate.WIDTH_LIMIT - len(call) + 3))
+        self.commit({"src/Old.cs": wide})
+        self.base = self.git("rev-parse", "HEAD").strip()
+        self.commit({gate.CONFIG: json.dumps({"clean": ["src/**"]}), "src/New.cs": RAGGED})
+        code, out = self.run_gate("--base", self.base)
+        self.assertEqual(1, code, out)
+        self.assertNotIn("src/Old.cs", out)
+        code, out = self.run_gate("--base", self.base, "--fix")
+        self.assertEqual(0, code, out)
+        self.assertIn("fixed 1 of 2 file(s)", out)
+        self.assertEqual(wide, (self.top / "src/Old.cs").read_text())
+        self.assertEqual(SHAPED, (self.top / "src/New.cs").read_text())
 
     def test_fix_over_a_tree_rewrites_its_tracked_files_alone(self):
         (self.top / "src/Untracked.cs").write_bytes(RAGGED.encode())
