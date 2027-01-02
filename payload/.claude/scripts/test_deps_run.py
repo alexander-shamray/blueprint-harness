@@ -784,6 +784,13 @@ class OnePass(unittest.TestCase):
         # Once a head, as its files are.
         self.assertEqual([7], tools.compared)
 
+    def test_a_dry_run_says_a_carried_bump_is_not_handed(self):
+        tools = FakeTools([red(7)])
+        tools.files, tools.in_payload = {7: [SITE]}, {7: True}
+        self.go(tools, dry=True)
+        self.assertEqual("#7 managed -> later  Bump x from 1 to 2\n", self.printed)
+        self.assertEqual(([], []), (tools.writes, tools.filed))
+
     def test_only_the_rows_the_payload_lacks_are_filed(self):
         tools = FakeTools([red(7), red(8, oid=OTHER)])
         tools.files, tools.in_payload = {7: [SITE], 8: [SITE]}, {7: True}
