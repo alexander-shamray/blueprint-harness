@@ -735,10 +735,16 @@ made says so, and the next `wake` that finds them green goes on with it.
 **Two lines of the result say it.** `reason` opens `checks: `, and `decisions`
 holds `reviewed <oid>`, the head the last round read: lines and no new keys,
 for the reason a part is one. `result` keeps both as the group's `checks_stop`,
-only where the review ended `clean` after at least one round. A review at its
-ceiling, a red `main`, the merge-time guard and a stop by `stop-group` leave
-none. The row is still marked, since a check that stays red does wait on
-somebody.
+only where the review ended `clean` after at least one round. A session that
+merged a part and was stopped on the next works on another branch than it was
+launched on, so `result` also records the branch of the pull request the stop
+names as the group's, or `green` and `red` would look for it on the first
+part's (blueprint-harness#1898). It takes that branch only where GitHub shows
+the pull request is from it and its body names every issue of the group, as
+`verify` asks (*A group merged in two pull requests*); a read that fails keeps
+the launch's branch, and the stop waits on the owner. A review at its ceiling,
+a red `main`, the merge-time guard and a stop by `stop-group` leave none. The
+row is still marked, since a check that stays red does wait on somebody.
 
 **`wake` and `board` print `green <g>: …`** where all of this holds, and `board`
 otherwise says `green held <worktree>: <why>`:
