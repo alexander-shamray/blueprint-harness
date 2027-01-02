@@ -3095,6 +3095,22 @@ def _checks_stop(entry, result):
     return {"pr": result.pr, "head": head} if head else None
 
 
+def _stop_branch(root, entry, pr):
+    """The branch a stop on `pr` goes on from: the worktree's, where the session had gone on to a later part there,
+    else the recorded one. The executor chose that branch, so it is taken only as `verify` takes one the group did not
+    record: GitHub shows the pull request is from it and its body names the group's issues; a read that fails says no."""
+    recorded = entry.get("branch")
+    try:
+        on = git(Path(root) / entry["worktree"], "branch", "--show-current").strip()
+        if on == recorded or not BRANCH_NAME.fullmatch(on):
+            return recorded
+        rows = json.loads(helper(root, "pr-for-branch.sh", on))
+        mine = isinstance(rows, list) and any(isinstance(row, dict) and row.get("number") == pr for row in rows)
+        return on if mine and not _follow_up_problem(root, pr, on, _entry_issues(entry)) else recorded
+    except (Refusal, OSError, ValueError):
+        return recorded
+
+
 def _stopped_of(entry):
     """The stop for a check alone a group's record holds: its own once it went back, or the one its move kept while no
     launch has spent it; else None."""
@@ -5584,6 +5600,8 @@ def absorb(root, run, gid, run_refused=None):
             decisions=list(result.decisions),
             reviewed=_reviewed_by(entry, result),
             checks_stop=_checks_stop(entry, result) if _stop_mark(directory, gid) is None else None)
+        if entry["checks_stop"]:
+            entry["branch"] = _stop_branch(root, entry, result.pr)
         hold = sync_hold(result.decisions) if entry.get("kind") == "sync" and decision == "handed-back" else None
         if entry.get("kind") == "sync" and decision == "handed-back" and not hold and (
                 _on_network(result) or _on_runner(result, now())):
