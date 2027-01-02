@@ -439,6 +439,13 @@ class Tools:
             raise Unread("pr-dependabot-files.sh did not print a list of names")
         return names
 
+    def carried(self, pr: int) -> bool:
+        """Whether the harness's `payload/` already holds what a head changes."""
+        code, out, err = self.call("pr-dependabot-files.sh", str(pr), "carried")
+        if code or out.strip() not in ("true", "false"):
+            raise Unread(f"pr-dependabot-files.sh exited {code}: {_last_line(err or out)}")
+        return out.strip() == "true"
+
     def repo(self) -> str:
         """This checkout's repository, `owner/name` as its config gives it."""
         try:
@@ -681,10 +688,12 @@ class _Pass:
 
     def hand(self, prs):
         """Bumps of managed files alone, a cause at a time: one harness issue, named on each as it is closed. Each
-        head is tried once a night, since the comment lands before a close that fails."""
+        head is tried once a night, since the comment lands before a close that fails. One `payload/` already carries
+        is filed and closed by nobody."""
         handed, tried = self.deps.setdefault("handed", {}), self.deps.setdefault("hand_tried", [])
         for cause, rows in causes(prs).items():
-            rows = [pr for pr in rows if pr["headRefOid"] not in tried and self.may_write(pr, "managed")]
+            rows = [pr for pr in rows if pr["headRefOid"] not in tried and not self.already_carried(pr)]
+            rows = [pr for pr in rows if self.may_write(pr, "managed")]
             if not rows:
                 continue
             if cause not in handed:
@@ -708,6 +717,20 @@ class _Pass:
                     lambda number, oid: self.tools.hand(number, oid, issue),
                     f"{HANDED}{HARNESS}#{issue}",
                     again=False)
+
+    def already_carried(self, pr):
+        """Whether a sync alone brings this bump here, read once a head and recorded. A read that failed says no: the
+        harness issue's own text then has it closed as done."""
+        known, oid = self.deps.setdefault("carried", {}), pr["headRefOid"]
+        if oid not in known:
+            try:
+                known[oid] = self.tools.carried(pr["number"])
+            except Unread as error:
+                print(f"#{pr['number']}: payload/ not compared: {error}", flush=True)
+                return False
+        if known[oid]:
+            self.record(pr, "managed", "later", CARRIED)
+        return known[oid]
 
     def may_write(self, pr, state):
         """Whether a write to this pull request may go ahead, recording why not when it may not."""
@@ -816,6 +839,8 @@ class _Pass:
             state = self.state_of(pr)
             action = action_for(state, pr, set(self.deps["asked"]))
             if self.dry:
+                if action == "hand" and self.already_carried(pr):
+                    continue
                 # A night would merge nothing onto a red main, so a dry run must not print that it would.
                 self.record(pr, state, "report" if action == "merge" and self.red_lines else action, "dry run")
             elif action == "repair":
@@ -1007,6 +1032,7 @@ HARNESS_URL = re.compile(r"https://github\.com/alexander-shamray/blueprint-harne
 # `gh-issue-harness.sh`'s exit for a text that names a private target.
 PRIVATE_NAME = 5
 HANDED = "handed to "
+CARRIED = "the harness's payload/ already carries it: a sync brings it here"
 REPAIRED = "repaired: "
 LIMIT = "usage limit: resumes next night"
 UNCONFIRMED = "a repair's merge could not be confirmed in main"

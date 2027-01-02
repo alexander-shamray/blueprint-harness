@@ -28,6 +28,7 @@ case "$1 $2" in
   "pr view")
     case "$*" in *statusCheckRollup*) cat "$STUB_ROLLUP" ;; *) cat "$STUB_VIEW" ;; esac
     exit "${STUB_VIEW_EXIT:-0}" ;;
+  "api repos/alexander-shamray/blueprint-harness/contents/"*) cat "$STUB_PAYLOAD"; exit "${STUB_PAYLOAD_EXIT:-0}" ;;
   "api repos/"*/files*) cat "$STUB_FILES"; exit "${STUB_FILES_EXIT:-0}" ;;
   "api repos/"*"/actions/runs?"*) cat "$STUB_RUNS"; exit "${STUB_RUNS_EXIT:-0}" ;;
   "api repos/"*) cat "$STUB_COMMITS"; exit "${STUB_COMMITS_EXIT:-0}" ;;
@@ -71,11 +72,17 @@ class StubbedGh:
         stub.chmod(0o755)
         self.calls = self.bin / "calls"
 
-    def stub_env(self, view_body, commits_body, rollup=None, runs=None, files=None, **more):
+    def stub_env(self, view_body, commits_body, rollup=None, runs=None, files=None, payload="", **more):
         # The answers travel in files: a quote in an environment value does not survive every Windows launch.
         if runs is None or isinstance(runs, list):
             runs = {"total_count": len(runs or []), "workflow_runs": runs or []}
-        bodies = {"view": view_body, "commits": commits_body, "rollup": rollup, "runs": runs, "files": files}
+        bodies = {
+            "view": view_body,
+            "commits": commits_body,
+            "rollup": rollup,
+            "runs": runs,
+            "files": files,
+            "payload": payload}
         for name, body in bodies.items():
             text = body if isinstance(body, str) else json.dumps(body)
             (self.bin / f"{name}.json").write_text(text, encoding="utf-8", newline="\n")
