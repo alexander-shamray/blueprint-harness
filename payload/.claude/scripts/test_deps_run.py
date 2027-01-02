@@ -458,6 +458,7 @@ class FakeTools:
         self.listings, self.red, self.main, self.held = list(listings), list(red), main or {}, hold
         self.log, self.writes, self.owns, self.results = [], [], {}, {}
         self.files, self.filed, self.reads = {}, [], []
+        self.in_payload, self.compared = {}, []
         # What `main` turns to once a pull request merges, by its number: its open red issues and its checks.
         self.turns = {}
 
@@ -472,6 +473,13 @@ class FakeTools:
     def changed(self, number):
         self.reads.append(number)
         found = self.files.get(number, ["src/Api/Api.csproj"])
+        if isinstance(found, BaseException):
+            raise found
+        return found
+
+    def carried(self, number):
+        self.compared.append(number)
+        found = self.in_payload.get(number, False)
         if isinstance(found, BaseException):
             raise found
         return found
@@ -764,6 +772,30 @@ class OnePass(unittest.TestCase):
         self.assertEqual(1, len(tools.writes))
         self.assertEqual([(7, "report", "hand failed (exit 1): HTTP 502")], facts(events))
         self.assertEqual("Needs a human", deps.section_of(events))
+
+    def test_a_bump_the_payload_already_carries_is_reported_and_neither_filed_nor_closed(self):
+        tools = FakeTools([red(7)])
+        tools.files, tools.in_payload = {7: [SITE]}, {7: True}
+        self.go(tools)
+        events = self.go(tools)
+        self.assertEqual(([], []), (tools.writes, tools.filed))
+        self.assertEqual([(7, "later", deps.CARRIED)], facts(events))
+        self.assertEqual("Still waiting", deps.section_of(events))
+        # Once a head, as its files are.
+        self.assertEqual([7], tools.compared)
+
+    def test_only_the_rows_the_payload_lacks_are_filed(self):
+        tools = FakeTools([red(7), red(8, oid=OTHER)])
+        tools.files, tools.in_payload = {7: [SITE], 8: [SITE]}, {7: True}
+        self.go(tools)
+        self.assertEqual([("hand", 8, OTHER, 77)], tools.writes)
+        self.assertNotIn("widgets#7", tools.filed[0])
+
+    def test_a_payload_that_cannot_be_read_files_the_bump_as_before(self):
+        tools = FakeTools([red(7)])
+        tools.files, tools.in_payload = {7: [SITE]}, {7: deps.Unread("no answer")}
+        self.go(tools)
+        self.assertEqual([("hand", 7, OID, 77)], tools.writes)
 
     def test_a_private_target_goes_unnamed_in_the_harness(self):
         class Private(FakeTools):
@@ -1368,6 +1400,10 @@ class TheHelpersBehindTools(InRoot):
     def test_the_files_a_pull_request_changes_are_the_helper_s_and_another_shape_is_unread(self):
         self.assertEqual([SITE], self.printing("pr-dependabot-files.sh", [SITE]).changed(7))
         self.assertEqual(["7"], self.helper("pr-dependabot-files.sh", "echo \"[\\\"$1\\\"]\"\n").changed(7))
+        said = self.helper("pr-dependabot-files.sh", "[ \"$2\" = carried ] && echo true\n")
+        self.assertIs(True, said.carried(7))
+        with self.assertRaises(deps.Unread):
+            self.printing("pr-dependabot-files.sh", [SITE]).carried(7)
         for printed in ("oops", {}, [], [7]):
             with self.subTest(printed=printed):
                 with self.assertRaises(deps.Unread):

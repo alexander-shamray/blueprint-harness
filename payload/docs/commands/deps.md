@@ -157,7 +157,17 @@ payload and reaches this repository with a sync.
 The night therefore reads each head's files once, `pr-dependabot-files.sh`,
 and where all of them are in the manifest it hands the bump over once it is
 three days old (*A version waits three days*), before any other rule, the
-hold included. `gh-issue-harness.sh` files `Dependabot
+hold included.
+
+A target not yet synced is raised a bump the payload may already hold, and an
+issue for it has nothing to do (blueprint-harness#1895). So
+`pr-dependabot-files.sh <n> carried` first compares the change with
+`payload/` on the harness's default branch. Where every changed file's added
+lines are there and its removed lines are not, nothing is filed or closed:
+the report keeps the pull request under *Still waiting* for the sync. A
+comparison that could not be read counts as not carried.
+
+Otherwise `gh-issue-harness.sh` files `Dependabot
 managed: <cause>` in blueprint-harness, or comments on the open issue of that
 title, so targets that raise one bump share an issue; one whose text names a
 private target is filed again without the name. Then
