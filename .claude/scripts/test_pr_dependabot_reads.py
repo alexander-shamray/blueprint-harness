@@ -412,8 +412,36 @@ class TheFilesOfAPullRequest(StubbedGh, unittest.TestCase):
                 result = self.run_helper("pr-dependabot-files.sh", "7", files=files)
                 self.assertEqual((code, ""), (result.returncode, result.stdout), result.stderr)
 
+    def carried(self, payload, patch="@@ -1,2 +1,2 @@\n on: push\n-  uses: a/b@old # v4\n+  uses: a/b@new # v5", **more):
+        files = [{"filename": ".github/workflows/site build.yml", "status": "modified", "patch": patch, **more}]
+        result = self.run_helper("pr-dependabot-files.sh", "7", "carried", files=files, payload=payload)
+        self.assertEqual(0, result.returncode, result.stderr)
+        return json.loads(result.stdout)
+
+    def test_a_pin_the_payload_already_holds_is_carried(self):
+        self.assertTrue(self.carried("on: push\r\n  uses: a/b@new # v5\r\n"))
+        self.assertIn(
+            "api repos/alexander-shamray/blueprint-harness/contents/payload/.github/workflows/site%20build.yml",
+            self.calls.read_text(encoding="utf-8"))
+
+    def test_a_bump_the_payload_does_not_hold_whole_is_not_carried(self):
+        for payload in ("  uses: a/b@old # v4\n", "  uses: a/b@new # v5\n  uses: a/b@old # v4\n", "on: push\n", ""):
+            with self.subTest(payload=payload):
+                self.assertFalse(self.carried(payload))
+
+    def test_a_change_with_nothing_to_compare_is_not_carried(self):
+        held = "  uses: a/b@new # v5\n"
+        for more in ({"status": "added"}, {"status": "renamed"}, {"patch": None}, {"patch": "@@ -1 +0,0 @@\n-x"}):
+            with self.subTest(more=more):
+                self.assertFalse(self.carried(held, **more))
+
+    def test_a_payload_that_cannot_be_read_is_exit_3(self):
+        files = [{"filename": "a.yml", "status": "modified", "patch": "@@ -1 +1 @@\n-a\n+b"}]
+        result = self.run_helper("pr-dependabot-files.sh", "7", "carried", files=files, STUB_PAYLOAD_EXIT="1")
+        self.assertEqual((3, ""), (result.returncode, result.stdout), result.stderr)
+
     def test_bad_arguments_exit_2(self):
-        for args in ((), ("7", "8"), ("7a",)):
+        for args in ((), ("7", "8"), ("7", "carried", "x"), ("7a",)):
             with self.subTest(args=args):
                 self.assertEqual(2, self.run_helper("pr-dependabot-files.sh", *args).returncode)
 

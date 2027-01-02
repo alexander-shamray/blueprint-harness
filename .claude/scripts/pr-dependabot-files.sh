@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
-# The paths one pull request changes, as a JSON list of names, a renamed file's old one included: what a Dependabot
-# night compares with the files the harness manages. Read-only, with a fixed field set. Exit 2 is an argument or an
-# unresolved repository, 3 a listing that did not arrive as the JSON expected, 4 one at GitHub's limit.
+# One pull request's changed paths as a JSON list, a renamed file's old one included, for a Dependabot night.
+# With `carried`, `true` or `false`: whether every file is modified, with all its added lines and none of its
+# removed ones in the harness's payload on its default branch. Read-only, with a fixed field set.
+# Exit 2: an argument or the repository. 3: a read not as expected. 4: a file list at GitHub's limit.
 set -euo pipefail
 LC_ALL=C  # A bracket range in =~ follows the locale (docs/harness/pitfalls.md).
 . "$(dirname "${BASH_SOURCE[0]}")/gh-read-bound.sh"
 
-[ "$#" -eq 1 ] || { echo "usage: pr-dependabot-files.sh <pr-number>" >&2; exit 2; }
+[ "$#" -eq 1 ] || { [ "$#" -eq 2 ] && [ "$2" = carried ]; } ||
+  { echo "usage: pr-dependabot-files.sh <pr-number> [carried]" >&2; exit 2; }
 [[ "$1" =~ ^[0-9]+$ ]] || { echo "pr must be a number: $1" >&2; exit 2; }
 repo=$(gh_read repo view --json nameWithOwner --jq .nameWithOwner) ||
   { echo "cannot resolve this checkout's repository" >&2; exit 2; }
@@ -26,4 +28,28 @@ names=$(printf '%s\n' "$pages" | jq -cs --argjson limit "$LIMIT" '
   { echo "the files of pull request #$1 did not arrive as the JSON expected" >&2; exit 3; }
 [ "$names" != '"cut"' ] ||
   { echo "pull request #$1 lists $LIMIT files, so the list may be cut" >&2; exit 4; }
-printf '%s\n' "$names"
+[ "$#" -eq 2 ] || { printf '%s\n' "$names"; exit 0; }
+
+# Files, not arguments: a lockfile's patch outgrows a Windows command line.
+work=$(mktemp -d)
+trap 'ended=$?; rm -rf "$work"; limit_ends "$ended"' EXIT
+printf '%s\n' "$pages" > "$work/pages"
+count=$(jq -s 'add | length' "$work/pages" | tr -d '\r')
+for ((i = 0; i < count; i++)); do
+  # Anything but a modification with a patch that adds a line leaves nothing to compare.
+  path=$(jq -rs --argjson i "$i" '
+    add[$i] | select(.status == "modified" and ((.patch // "") | test("(^|\n)\\+"))) | .filename | split("/")
+    | map(@uri) | join("/")' "$work/pages" | tr -d '\r')
+  [ -n "$path" ] || { echo false; exit 0; }
+  gh_read api "repos/alexander-shamray/blueprint-harness/contents/payload/$path" \
+    -H 'Accept: application/vnd.github.raw+json' > "$work/payload" ||
+    { echo "cannot read the payload's copy of a file of pull request #$1" >&2; exit 3; }
+  held=$(jq -s --argjson i "$i" --rawfile payload "$work/payload" '
+    def lines: split("\n") | map(rtrimstr("\r"));
+    ($payload | lines) as $have | (add[$i].patch | lines) as $patch
+    | def changed($sign): [$patch[] | select(startswith($sign)) | .[1:]];
+    (changed("+") - $have | length) == 0
+    and (changed("-") as $gone | $gone - ($gone - $have) | length) == 0' "$work/pages" | tr -d '\r')
+  [ "$held" = true ] || { echo false; exit 0; }
+done
+echo true
