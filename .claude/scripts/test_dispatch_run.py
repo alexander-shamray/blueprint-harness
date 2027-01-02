@@ -9370,6 +9370,81 @@ class GreenTests(StoppedByACheck):
         self.assertEqual(("The writer", "none"), (cells[db.TASK], cells[db.DEPENDS]))
 
 
+class LaterPartStopTests(StoppedByACheck):
+    """B1 merged a part from feat/b1, went on in its worktree on a new branch, and a check alone stopped that part."""
+    NEW = "feat/b1-next"
+    AT = ["--branch", NEW, "--worktree", StoppedByACheck.TREE]
+
+    def setUp(self):
+        super().setUp()
+        self.named, self.down, self.text = self.NEW, False, "Refs #1712"
+        self.git("update-ref", "refs/remotes/origin/main", "feat/b1")
+        self.git("switch", "-q", "-c", self.NEW, tree=self.TREE)
+        self.commit("src/b/two.cs")
+        self.head = self.git("rev-parse", "HEAD", tree=self.TREE).strip()
+        self.pull.update(headRefOid=self.head)
+
+    def helper(self, root, script, *args):
+        if script == "pr-closure-input.sh":
+            return json.dumps({"body": self.text})
+        if script != "pr-for-branch.sh":
+            return super().helper(root, script, *args)
+        if self.down:
+            raise dr.Refusal("network: no answer")
+        return json.dumps([self.pull] if args == (self.named,) else [])
+
+    def child(self, argv, cwd):
+        return (9, "", AnsweredRedTests.RUNNERS) if argv[-1] == "--whose" else super().child(argv, cwd)
+
+    def test_it_goes_on_green_on_the_branch_of_its_pull_request_and_its_merge_is_verified(self):
+        self.stops("merged #8 from feat/b1", f"reviewed {self.head}")
+        self.assertEqual(self.NEW, group_state(RUN, "B1")["branch"])
+        self.night()
+        line = f"{self.GREEN}-next"
+        self.assertEqual(line, self.board()[-1])
+        self.assertEqual([line, "launch: B1"], self.woke()[-2:])
+        self.begin("B1", run=NEXT, at=self.AT)
+        self.assertEqual({"pr": 9, "head": self.head}, group_state(NEXT, "B1")["green"])
+        self.pull.update(state="MERGED", mergeCommit={"oid": OID})
+        self.ends(run=NEXT, outcome="merged", pr=9, merge_oid=OID, review_end="clean", reason=None)
+        self.assertFalse(group_state(NEXT, "B1")["unreviewed"])
+        self.assertEqual(f"verified {OID}\n", run_cli(["verify", NEXT, "B1"]))
+
+    def test_it_goes_on_red_by_an_answer_on_that_branch(self):
+        self.checks = 1
+        self.woke(RUN)
+        self.stops()
+        self.night()
+        self.body = "## Owner decisions\n\n- 2026-11-02: Q: Go on? A: Yes, repair it.\n"
+        for run in (RUN, NEXT):
+            (state_dir(run) / "bodies" / "1712.txt").unlink(missing_ok=True)
+        woke = self.woke()
+        self.assertIn(f"goes on by its answer in {self.TREE} on {self.NEW}: ", woke[-2])
+        self.assertEqual("launch: B1", woke[-1])
+        self.begin("B1", run=NEXT, at=self.AT)
+        self.assertEqual("repair", group_state(NEXT, "B1")["red"]["why"])
+
+    def test_a_branch_github_does_not_show_to_be_the_groups_is_not_taken(self):
+        cases = (
+            ("a pull request from another branch", {"named": "feat/b1"}),
+            ("a body that names another issue", {"text": "Refs #17120"}),
+            ("a read that failed", {"down": True}))
+        for name, spoilt in cases:
+            with self.subTest(name), mock.patch.multiple(self, **spoilt):
+                state = dr.load_state(state_dir())
+                state["groups"]["B1"].update(status="running", absorbed=None)
+                dr.save_state(state_dir(), state)
+                self.stops(back=False)
+                entry = group_state(RUN, "B1")
+                self.assertEqual(("feat/b1", 9), (entry["branch"], entry["checks_stop"]["pr"]))
+        self.assertEqual("", self.tasks("back", "B1"))
+        self.assertEqual(f"green held {self.TREE}: {self.TREE} is not a worktree on feat/b1", self.board()[-1])
+
+    def test_a_stop_of_another_kind_keeps_the_branch_it_was_launched_on(self):
+        self.stops(reason="main is red: #4")
+        self.assertEqual("feat/b1", group_state(RUN, "B1")["branch"])
+
+
 class AnsweredRedTests(StoppedByACheck):
     """B1 stopped over a check that is red still, and an answer sends it on (docs/commands/dispatch.md, *An answered
     stop goes on red*)."""
