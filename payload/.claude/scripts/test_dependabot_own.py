@@ -76,7 +76,13 @@ class StubbedGh:
         # The answers travel in files: a quote in an environment value does not survive every Windows launch.
         if runs is None or isinstance(runs, list):
             runs = {"total_count": len(runs or []), "workflow_runs": runs or []}
-        bodies = {"view": view_body, "commits": commits_body, "rollup": rollup, "runs": runs, "files": files, "payload": payload}
+        bodies = {
+            "view": view_body,
+            "commits": commits_body,
+            "rollup": rollup,
+            "runs": runs,
+            "files": files,
+            "payload": payload}
         for name, body in bodies.items():
             text = body if isinstance(body, str) else json.dumps(body)
             (self.bin / f"{name}.json").write_text(text, encoding="utf-8", newline="\n")
